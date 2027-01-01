@@ -1,46 +1,48 @@
-import { randomInt } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import {
+  asksToStop,
+  findOwnMessage,
   KINDS,
   noteReply,
   noteReport,
   noteStop,
+  openChat,
   sendDue,
-  type Kind,
+  startCodeIn,
   type Outbox,
-  type WhatsAppNumbers,
+  type WhatsAppFor,
 } from '@flicker/dock-follow-ups';
 import { AppError, type SafeLogger } from '@flicker/station';
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import { aboutCode, GUEST_STOPPED, MetaError, type MetaService } from './meta';
-import type { Heard } from './messages';
-import type { Seal } from './seal';
+import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { aboutCode, GUEST_STOPPED, MetaError, type Answer, type MetaService } from './meta';
+import type { Heard, Incoming } from './messages';
 
-const { tenants, whatsappAccounts: a, whatsappCounts: n } = control;
-type Account = typeof a.$inferSelect;
+const { tenants, whatsappNumber: w, whatsappChats: h, whatsappCounts: n } = control;
 
 const MINUTE = 60_000;
-/** After WhatsApp refused one for a reason that is the account's. */
+/** After WhatsApp refused one for a reason that is ours and not the guest's. */
 const PAUSE_MS = 60 * MINUTE;
-const CHECK_FAILED_MS = 60 * MINUTE;
 const CHECK_WAITING_MS = 30 * MINUTE;
 const CHECK_READY_MS = 24 * 60 * MINUTE;
+/** Our answers to one guest in an hour. Another program at the other end would never stop. */
+const ANSWERS_AN_HOUR = 8;
+/** Meta shows at most three buttons. */
+const CHOICES = 3;
 
 /** The first day of the month in India, when the count starts again. */
 export const monthOf = (at: Date) =>
   `${new Date(at.getTime() + 330 * MINUTE).toISOString().slice(0, 7)}-01`;
 
-export interface WhatsAppDesk extends WhatsAppNumbers {
+export interface WhatsAppDesk {
   readonly meta: MetaService;
-  /** Keeps the account that the owner chose at Meta, and sets it up there. */
-  connect(
-    tenantId: string,
-    chosen: { readonly code: string; readonly businessId: string; readonly numberId: string },
-  ): Promise<void>;
+  readonly view: WhatsAppFor;
   /** What Meta told us. Safe to do again, and throws when something could not be kept. */
   heard(news: Heard): Promise<void>;
-  whoIsConnected(): Promise<string[]>;
-  /** Asks Meta how the account is, when it is time, and sends what is due. */
+  /** Asks Meta how our number is, when it is time, and sets up what is missing there. */
+  check(): Promise<void>;
+  whoMaySend(): Promise<string[]>;
+  /** Sends what is due for one restaurant. */
   work(tenantId: string, mayGoOn?: () => boolean): Promise<void>;
 }
 
@@ -49,273 +51,379 @@ export interface DeskOptions {
   readonly jobs: Database;
   readonly dataDb: Database;
   readonly meta: MetaService;
-  readonly seal: Seal;
-  /** Whether the restaurant has the feature on, and may still change things in it. */
+  /** Hides the numbers of guests in the control database. 64 hex letters. */
+  readonly guestKey: string;
+  /** The diner app's address. */
+  readonly links: string;
+  /** Whether the restaurant has the feature on. */
   readonly isOn: (tenantId: string) => Promise<boolean>;
   readonly logger: SafeLogger;
   readonly now?: () => Date;
 }
 
+const WORDS = {
+  nobody:
+    'Hello. To get messages from a restaurant here, scan the code at its table or counter and tap "Get messages on WhatsApp".',
+  notHere: 'This restaurant does not send messages here now.',
+  oldCode: 'This code does not work any more. Please scan the one at the restaurant again.',
+  started: (restaurant: string, link: string) =>
+    `You will get messages from ${restaurant} here, such as a thank-you or a birthday wish. To end them, answer STOP.\n\nTell ${restaurant} how it was: ${link}`,
+  stoppedOne: (restaurant: string) => `You will get no more messages from ${restaurant} here.`,
+  stoppedAll:
+    'You will get no more messages here, from any restaurant. To hear from one again, scan its code.',
+  which: 'Several restaurants write to you here. Which one is this for?',
+  chosen: (restaurant: string) =>
+    `This is now your chat with ${restaurant}. Please write it again.`,
+};
+const STOP_ALL = 'stop-all';
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** What a button of ours carries: `stop:<message>`, `to:<restaurant>`. */
+function readButton(button: string | undefined): { what: 'stop' | 'to'; id: string } | undefined {
+  const [what, id = ''] = (button ?? '').split(':');
+  return (what === 'stop' || what === 'to') && UUID.test(id) ? { what, id } : undefined;
+}
+
+interface Chat {
+  readonly tenantId: string;
+  readonly openedAt: Date;
+  readonly writtenAt: Date | null;
+}
+
 /**
- * Each restaurant's own WhatsApp number. Which restaurant a message from Meta is about is looked up
- * by the number only, never read from the message.
+ * One WhatsApp number for all restaurants. Which restaurant a guest's message is for is decided here,
+ * among those whose chat that guest has opened, and it is kept only there. So no restaurant ever sees
+ * what was written to another, or that a guest writes to others at all.
  */
 export function createWhatsAppDesk({
   jobs,
   dataDb,
   meta,
-  seal,
+  guestKey,
+  links,
   isOn,
   logger,
   now = () => new Date(),
 }: DeskOptions): WhatsAppDesk {
+  if (!/^[0-9a-f]{64}$/i.test(guestKey)) throw new Error('The key has the wrong form');
+  const key = Buffer.from(guestKey, 'hex');
+  const keyed = (what: string) => createHmac('sha256', key).update(what).digest();
+  const guestOf = (phone: string) => keyed(`guest:${phone}`).toString('hex');
   const later = (ms: number) => new Date(now().getTime() + ms);
   const inOne = <T>(tenantId: string, work: (tx: Tx) => Promise<T>) =>
     jobs.withTenant({ tenantId }, work);
-  const sealedFor = (tenantId: string, numberId: string, what: string) =>
-    `${tenantId}:${numberId}:${what}`;
 
-  const accountOf = (tenantId: string): Promise<Account | undefined> =>
-    inOne(tenantId, async (tx) => {
-      const [row] = await tx.select().from(a).where(eq(a.tenantId, tenantId));
-      return row;
-    });
-  /** Only while it is still the same number: it may have been changed meanwhile. */
-  const save = (
-    { tenantId, numberId }: Pick<Account, 'tenantId' | 'numberId'>,
-    changes: Partial<Account>,
-  ) =>
-    inOne(tenantId, async (tx) => {
+  // Our number
+
+  const readNumber = async () => {
+    const [row] = await jobs.withoutTenant((tx) => tx.select().from(w));
+    if (row === undefined) throw new Error('The row for the number is missing');
+    if (row.numberId === meta.numberId) return row;
+    // Another number was set since. What we know is about the one before.
+    return {
+      ...{ ...row, phone: null, name: null, problem: null, texts: {}, checkAt: new Date(0) },
+      ...{ pausedUntil: null, pausedFor: null },
+    };
+  };
+  const save = (changes: Partial<typeof w.$inferInsert>) =>
+    jobs.withoutTenant(async (tx) => {
       await tx
-        .update(a)
+        .update(w)
         .set({ ...changes, updatedAt: now() })
-        .where(and(eq(a.tenantId, tenantId), eq(a.numberId, numberId)));
+        .where(eq(w.one, true));
     });
-  const tokenOf = (account: Account) => {
-    try {
-      const { tenantId, numberId } = account;
-      return seal.open(account.token, sealedFor(tenantId, numberId, 'token'));
-    } catch {
-      // The server has another key than when it was connected.
-      throw new MetaError('account', 'access');
-    }
+  const pause = async (problem: string) => {
+    logger.warn('whatsapp.paused');
+    await save({ pausedUntil: later(PAUSE_MS), pausedFor: problem });
   };
 
-  /** Sets up whatever is missing at Meta, and notes how it is. Safe to do again at any time. */
-  async function check(account: Account): Promise<void> {
-    const { tenantId, businessId, numberId } = account;
+  async function check(): Promise<void> {
+    const before = await readNumber();
+    if (before.checkAt > now()) return;
+    const isOther = before.numberId !== meta.numberId;
     try {
-      const token = tokenOf(account);
-      const number = (await meta.numbers(businessId, token)).find((one) => one.id === numberId);
-      if (number === undefined) throw new MetaError('account', 'number');
-      await meta.subscribe(businessId, token);
-      // A number that stays in the app on the phone is not registered here: that would end it there.
-      if (!number.inApp && !number.registered) {
-        const pin = seal.open(account.pin, sealedFor(tenantId, numberId, 'pin'));
-        await meta.register(numberId, pin, token).catch((err: unknown) => {
-          throw err instanceof MetaError && err.about !== 'unknown'
-            ? new MetaError('account', err.about === 'account' ? err.problem : 'number')
-            : err;
-        });
+      const { phone, name, registered } = await meta.number();
+      await meta.subscribe();
+      if (!registered) {
+        // Always the same one, so it never has to be kept.
+        const pin = String(keyed('pin').readUInt32BE() % 1_000_000).padStart(6, '0');
+        await meta.register(pin);
       }
-      const texts = { ...(await meta.texts(businessId, token)) };
+      const texts = { ...(await meta.texts()) };
       for (const kind of KINDS) {
-        if (texts[kind] !== undefined) continue;
-        texts[kind] = await meta.addText(businessId, kind, token).catch((err: unknown) => {
+        texts[kind] ??= await meta.addText(kind).catch((err: unknown) => {
           if (err instanceof MetaError && ['text', 'guest'].includes(err.about)) return 'refused';
           throw err;
         });
       }
       const waits = KINDS.some((kind) => texts[kind] !== 'approved');
-      await save(account, {
-        ...{ status: 'ready', problem: null, texts, phone: number.phone, name: number.name },
-        checkAt: later(waits ? CHECK_WAITING_MS : CHECK_READY_MS),
+      const checkAt = later(waits ? CHECK_WAITING_MS : CHECK_READY_MS);
+      const { numberId } = meta;
+      await save({
+        ...{ numberId, phone, name, texts, checkAt, problem: null },
+        // A pause for the number before is none for this one.
+        ...(isOther ? { pausedUntil: null, pausedFor: null } : {}),
       });
     } catch (err) {
       if (!(err instanceof MetaError)) throw err;
-      const checkAt = later(CHECK_FAILED_MS);
-      // No answer says nothing about the account, so what is known stays.
-      await save(
-        account,
-        err.about === 'unknown'
-          ? { checkAt }
-          : { status: 'failed', problem: err.problem, checkAt },
-      );
+      // No answer says nothing about the number, so what is known stays.
+      const problem = err.about === 'account' ? err.problem : 'number';
+      await save({
+        checkAt: later(CHECK_WAITING_MS),
+        ...(err.about === 'unknown' ? {} : { problem }),
+      });
+      logger.warn('whatsapp.check_failed');
     }
   }
 
-  const pause = (account: Account, problem: string) =>
-    save(account, { pausedUntil: later(PAUSE_MS), pausedFor: problem });
+  // One restaurant
 
-  function outboxOf(account: Account, restaurant: string): Outbox {
-    const { tenantId, numberId } = account;
-    const token = tokenOf(account);
-    const month = monthOf(now());
+  const nameOf = (tenantId: string) =>
+    inOne(tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ name: tenants.name, status: tenants.status, limit: tenants.whatsappLimit })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId));
+      return row;
+    });
+
+  /** Counts one more in this month, before it leaves. False when the limit is reached. */
+  const reserve = (tenantId: string, month: string) =>
+    inOne(tenantId, async (tx) => {
+      // The row is locked until this is saved, so two at once cannot both take the last one.
+      const { rowCount } = await tx.execute(sql`
+        INSERT INTO whatsapp_counts AS c (tenant_id, month, sent)
+        SELECT t.id, ${month}::date, 1 FROM tenants t
+         WHERE t.id = ${tenantId} AND t.whatsapp_limit > 0
+        ON CONFLICT (tenant_id, month) DO UPDATE SET sent = c.sent + 1
+         WHERE c.sent < (SELECT t.whatsapp_limit FROM tenants t WHERE t.id = ${tenantId})`);
+      return rowCount === 1;
+    });
+  const giveBack = (tenantId: string, month: string) =>
+    inOne(tenantId, async (tx) => {
+      await tx
+        .update(n)
+        .set({ sent: sql`greatest(${n.sent} - 1, 0)` })
+        .where(and(eq(n.tenantId, tenantId), eq(n.month, month)));
+    });
+
+  const view: WhatsAppFor = async (tenantId) => {
+    const at = now();
+    const number = await readNumber();
+    const { limit, sent } = await inOne(tenantId, async (tx) => {
+      const [tenant] = await tx
+        .select({ limit: tenants.whatsappLimit })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId));
+      const [count] = await tx
+        .select({ sent: n.sent })
+        .from(n)
+        .where(and(eq(n.tenantId, tenantId), eq(n.month, monthOf(at))));
+      return { limit: tenant?.limit ?? 0, sent: count?.sent ?? 0 };
+    });
     return {
-      restaurant,
-      kinds: KINDS.filter((kind) => account.texts[kind] === 'approved'),
-      reserve: (ownLimit) =>
-        inOne(tenantId, async (tx) => {
-          // The row is locked until this is saved, so two runs at once cannot both take the last one.
-          const { rowCount } = await tx.execute(sql`
-            INSERT INTO whatsapp_counts AS c (tenant_id, month, sent)
-            SELECT t.id, ${month}::date, 1 FROM tenants t
-             WHERE t.id = ${tenantId} AND t.whatsapp_limit > 0
-            ON CONFLICT (tenant_id, month) DO UPDATE SET sent = c.sent + 1
-             WHERE c.sent < least(${ownLimit}::int, (SELECT t.whatsapp_limit FROM tenants t
-                                                      WHERE t.id = ${tenantId}))`);
-          return rowCount === 1;
-        }),
-      giveBack: () =>
-        inOne(tenantId, async (tx) => {
-          await tx
-            .update(n)
-            .set({ sent: sql`greatest(${n.sent} - 1, 0)` })
-            .where(and(eq(n.tenantId, tenantId), eq(n.month, month)));
-        }),
-      send: (message) => meta.send(numberId, token, message),
+      ...{ phone: number.phone, name: number.name, limit, sent, texts: number.texts },
+      stuck: number.problem !== null || (number.pausedUntil !== null && number.pausedUntil > at),
     };
+  };
+
+  // Chats
+
+  /** The newest first. */
+  const chatsOf = (phone: string): Promise<Chat[]> =>
+    jobs.withoutTenant((tx) =>
+      tx
+        .select({ tenantId: h.tenantId, openedAt: h.openedAt, writtenAt: h.writtenAt })
+        .from(h)
+        .where(eq(h.guest, guestOf(phone)))
+        .orderBy(desc(h.openedAt), asc(h.tenantId)),
+    );
+  const open = (tenantId: string, phone: string, at: Date) =>
+    inOne(tenantId, async (tx) => {
+      await tx
+        .insert(h)
+        .values({ tenantId, guest: guestOf(phone), openedAt: at })
+        .onConflictDoUpdate({
+          target: [h.tenantId, h.guest],
+          set: { openedAt: sql`greatest(${h.openedAt}, excluded.opened_at)` },
+        });
+    });
+  const wrote = (tenantId: string, phone: string) =>
+    inOne(tenantId, async (tx) => {
+      await tx
+        .update(h)
+        .set({ writtenAt: now() })
+        .where(and(eq(h.tenantId, tenantId), eq(h.guest, guestOf(phone))));
+    });
+  const forget = (tenantId: string, phone: string) =>
+    inOne(tenantId, async (tx) => {
+      await tx.delete(h).where(and(eq(h.tenantId, tenantId), eq(h.guest, guestOf(phone))));
+    });
+
+  const answered = new Map<string, number[]>();
+  /** What we say by ourselves. It may fail: what the guest asked for is done already. */
+  async function say({ phone, numberId }: Incoming, answer: Answer): Promise<void> {
+    const at = now().getTime();
+    for (const [guest, times] of answered) {
+      if ((times.at(-1) ?? 0) < at - 60 * MINUTE) answered.delete(guest);
+    }
+    const guest = guestOf(phone);
+    const before = (answered.get(guest) ?? []).filter((t) => t > at - 60 * MINUTE);
+    if (before.length >= ANSWERS_AN_HOUR) return;
+    answered.set(guest, [...before, at]);
+    try {
+      await meta.answer(numberId, phone, answer);
+    } catch (err) {
+      if (!(err instanceof MetaError)) throw err;
+      logger.warn('whatsapp.answer_failed');
+    }
   }
 
-  const byNumber = (numberId: string) =>
-    jobs.withoutTenant((tx) => tx.select().from(a).where(eq(a.numberId, numberId)));
-  const byBusiness = (businessId: string) =>
-    jobs.withoutTenant((tx) => tx.select().from(a).where(eq(a.businessId, businessId)));
+  /** The first message, with the code from a restaurant's page. */
+  async function begin(message: Incoming, code: string): Promise<void> {
+    const { phone, at, providerId, body } = message;
+    const place = await dataDb.findPublicPlace(code);
+    if (place === undefined) return say(message, { text: WORDS.oldCode });
+    const { tenantId, outletId } = place;
+    const tenant = await nameOf(tenantId);
+    if (tenant?.status !== 'active' || tenant.limit === 0 || !(await isOn(tenantId))) {
+      return say(message, { text: WORDS.notHere });
+    }
+    await open(tenantId, phone, at);
+    const { isNew, page } = await openChat(
+      dataDb,
+      { tenantId },
+      { providerId, phone, body, at, outletId },
+      now(),
+    );
+    // Our answer is a message too, and has its price.
+    if (!isNew || !(await reserve(tenantId, monthOf(now())))) return;
+    await say(message, { text: WORDS.started(tenant.name, `${links}/api/m/${page}`) });
+  }
+
+  async function stopAll(message: Incoming, chats: readonly Chat[]): Promise<void> {
+    // Told again later, it is not about a chat that was opened after it.
+    for (const { tenantId } of chats.filter((c) => c.openedAt <= message.at)) {
+      await noteStop(dataDb, { tenantId }, { phone: message.phone, reply: message }, now());
+    }
+    await say(message, { text: WORDS.stoppedAll });
+  }
+
+  /** Whose message of ours it is, among the restaurants whose chat this guest opened. */
+  async function ownerOf(
+    phone: string,
+    chats: readonly Chat[],
+    which: { providerId: string } | { messageId: string },
+  ): Promise<string | undefined> {
+    for (const { tenantId } of chats) {
+      if (await findOwnMessage(dataDb, { tenantId }, { phone, ...which })) return tenantId;
+    }
+    return undefined;
+  }
+
+  async function take(message: Incoming): Promise<void> {
+    const { phone, body, button } = message;
+    const code = message.kind === 'text' ? startCodeIn(body ?? '') : undefined;
+    if (code !== undefined) return begin(message, code);
+    const chats = await chatsOf(phone);
+    if (chats.length === 0) return say(message, { text: WORDS.nobody });
+    const tapped = readButton(button);
+
+    if (tapped?.what === 'stop') {
+      const tenantId = await ownerOf(phone, chats, { messageId: tapped.id });
+      // We cannot tell whose it was, so it is everybody's.
+      if (tenantId === undefined) return stopAll(message, chats);
+      await noteStop(dataDb, { tenantId }, { phone, reply: message }, now());
+      const name = (await nameOf(tenantId))?.name ?? '';
+      return say(message, {
+        text: WORDS.stoppedOne(name),
+        ...(chats.length > 1 ? { buttons: [{ id: STOP_ALL, title: 'Stop all others' }] } : {}),
+      });
+    }
+    if (button === STOP_ALL || (body !== undefined && asksToStop(body))) {
+      return stopAll(message, chats);
+    }
+    if (tapped?.what === 'to') {
+      const chosen = chats.find((c) => c.tenantId === tapped.id);
+      if (chosen === undefined) return;
+      await open(chosen.tenantId, phone, message.at);
+      return say(message, { text: WORDS.chosen((await nameOf(chosen.tenantId))?.name ?? '') });
+    }
+
+    const answers =
+      message.answers === undefined
+        ? undefined
+        : await ownerOf(phone, chats, { providerId: message.answers });
+    const [newest] = chats;
+    const tenantId = answers ?? newest?.tenantId;
+    if (tenantId === undefined || newest === undefined) return;
+    // Another restaurant wrote after this chat was opened, so the guest may mean that one.
+    const isUnclear =
+      answers === undefined &&
+      chats.some(
+        (c) =>
+          c.tenantId !== newest.tenantId && c.writtenAt !== null && c.writtenAt > newest.openedAt,
+      );
+    if (isUnclear) {
+      // Nobody gets it, and we do not keep it.
+      const some = chats.slice(0, CHOICES);
+      const buttons = [];
+      for (const c of some) {
+        const name = (await nameOf(c.tenantId))?.name;
+        if (name !== undefined) buttons.push({ id: `to:${c.tenantId}`, title: name });
+      }
+      return say(message, { text: WORDS.which, buttons });
+    }
+    if ((await noteReply(dataDb, { tenantId }, message, now())) === 'gone') {
+      await forget(tenantId, phone);
+    }
+  }
 
   return {
-    meta,
-
-    view: (tenantId) =>
-      inOne(tenantId, async (tx) => {
-        const at = now();
-        const [tenant] = await tx
-          .select({ limit: tenants.whatsappLimit })
-          .from(tenants)
-          .where(eq(tenants.id, tenantId));
-        const [count] = await tx
-          .select({ sent: n.sent })
-          .from(n)
-          .where(and(eq(n.tenantId, tenantId), eq(n.month, monthOf(at))));
-        const [account] = await tx.select().from(a).where(eq(a.tenantId, tenantId));
-        return {
-          possible: true,
-          limit: tenant?.limit ?? 0,
-          sent: count?.sent ?? 0,
-          number:
-            account === undefined
-              ? null
-              : {
-                  ...{ phone: account.phone, name: account.name, status: account.status },
-                  problem:
-                    account.problem ??
-                    (account.pausedUntil !== null && account.pausedUntil > at
-                      ? account.pausedFor
-                      : null),
-                  texts: account.texts,
-                },
-        };
-      }),
-
-    async connect(tenantId, { code, businessId, numberId }) {
-      let token: string;
-      let number;
-      try {
-        token = await meta.exchange(code);
-        // The browser says which number. Only this token can show that it belongs to whoever chose it.
-        number = (await meta.numbers(businessId, token)).find((one) => one.id === numberId);
-      } catch (err) {
-        if (err instanceof MetaError) throw new AppError('SERVICE_UNAVAILABLE');
-        throw err;
-      }
-      if (number === undefined) throw new AppError('FORBIDDEN');
-      const taken = await byNumber(numberId);
-      if (taken.some((one) => one.tenantId !== tenantId)) throw new AppError('CONFLICT');
-      const pin = String(randomInt(1_000_000)).padStart(6, '0');
-      const before = await accountOf(tenantId);
-      const values = {
-        ...{ businessId, numberId, phone: number.phone, name: number.name },
-        token: seal.close(token, sealedFor(tenantId, numberId, 'token')),
-        // Connected again, the number keeps the PIN it was registered with.
-        pin:
-          before?.numberId === numberId
-            ? before.pin
-            : seal.close(pin, sealedFor(tenantId, numberId, 'pin')),
-        ...{ status: 'starting' as const, problem: null, texts: {} },
-        ...{ pausedUntil: null, pausedFor: null, checkAt: now(), updatedAt: now() },
-        connectedAt: now(),
-      };
-      await inOne(tenantId, async (tx) => {
-        await tx
-          .insert(a)
-          .values({ tenantId, ...values })
-          .onConflictDoUpdate({ target: a.tenantId, set: values });
-      });
-      const account = await accountOf(tenantId);
-      // What does not work now is tried again by the job.
-      if (account !== undefined) await check(account);
-    },
-
-    async disconnect(tenantId) {
-      const account = await accountOf(tenantId);
-      if (account === undefined) return;
-      await inOne(tenantId, async (tx) => {
-        await tx
-          .delete(a)
-          .where(and(eq(a.tenantId, tenantId), eq(a.numberId, account.numberId)));
-      });
-      // Another restaurant may have a second number in the same account at Meta.
-      if ((await byBusiness(account.businessId)).length > 0) return;
-      try {
-        await meta.unsubscribe(account.businessId, tokenOf(account));
-      } catch {
-        // We hold no token any more, and do nothing with what still comes.
-      }
-    },
+    ...{ meta, view, check },
 
     async heard({ reports, replies, stops, changed }) {
       let trouble: unknown;
-      const accounts = new Map<string, Account | undefined>();
-      const about = async (numberId: string) => {
-        if (!accounts.has(numberId)) accounts.set(numberId, (await byNumber(numberId))[0]);
-        return accounts.get(numberId);
-      };
       /** One that cannot be kept must not hold up the others. */
-      const each = async <T extends { numberId: string }>(
-        all: readonly T[],
-        work: (one: T, session: TenantSession, account: Account) => Promise<unknown>,
-      ) => {
+      const each = async <T>(all: readonly T[], work: (one: T) => Promise<unknown>) => {
         for (const one of all) {
           try {
-            const account = await about(one.numberId);
-            if (account !== undefined) await work(one, { tenantId: account.tenantId }, account);
+            await work(one);
           } catch (err) {
+            // Deleted in the same moment.
             if (err instanceof AppError && err.code === 'NOT_FOUND') continue;
             trouble = err;
           }
         }
       };
       // First whoever wants no more messages.
-      await each(stops, (one, session) => noteStop(dataDb, session, one.phone, now()));
-      await each(replies, async (one, session) => {
-        if ((await noteReply(dataDb, session, one, now())) === 'unmatched') {
-          logger.warn('whatsapp.stop_unmatched');
+      const stopEverywhere = async (phone: string) => {
+        for (const { tenantId } of await chatsOf(phone)) {
+          await noteStop(dataDb, { tenantId }, { phone }, now());
         }
-      });
-      await each(reports, async ({ code, ...one }, session, account) => {
+      };
+      await each(stops, stopEverywhere);
+      await each(replies, take);
+      await each(reports, async ({ code, ...one }) => {
+        // Ours bring back whose they are. Our answers to guests do not, and nobody waits for those.
+        const [tenantId, messageId] = one.messageId?.split(':') ?? [];
+        if (tenantId === undefined || messageId === undefined) return;
         const found = code === undefined ? undefined : aboutCode(code);
-        const report = {
-          ...one,
-          ...(found !== undefined ? { problem: found.problem } : {}),
-          stopped: code === GUEST_STOPPED,
-        };
-        // One that somebody sent in another way is not ours to judge by.
-        if ((await noteReport(dataDb, session, report, now())) && found?.about === 'account') {
-          await pause(account, found.problem);
-        }
+        const session: TenantSession = { tenantId };
+        const known = await noteReport(
+          dataDb,
+          session,
+          {
+            ...{ ...one, messageId, stopped: code === GUEST_STOPPED },
+            ...(found !== undefined ? { problem: found.problem } : {}),
+          },
+          now(),
+        );
+        if (known && found?.about === 'account') await pause(found.problem);
       });
-      for (const businessId of changed) {
+      if (changed) {
         try {
-          for (const account of await byBusiness(businessId)) await save(account, { checkAt: now() });
+          await save({ checkAt: now() });
         } catch (err) {
           trouble = err;
         }
@@ -323,67 +431,48 @@ export function createWhatsAppDesk({
       if (trouble !== undefined) throw trouble;
     },
 
-    async whoIsConnected() {
-      const rows = await jobs.withoutTenant(async (tx) => {
-        const all = await tx.select({ id: a.tenantId }).from(a);
-        if (all.length === 0) return [];
-        return tx
+    async whoMaySend() {
+      const { phone, problem, pausedUntil } = await readNumber();
+      if (phone === null || problem !== null) return [];
+      if (pausedUntil !== null && pausedUntil > now()) return [];
+      const rows = await jobs.withoutTenant((tx) =>
+        tx
           .select({ id: tenants.id })
           .from(tenants)
-          .where(
-            and(
-              eq(tenants.status, 'active'),
-              inArray(
-                tenants.id,
-                all.map((one) => one.id),
-              ),
-            ),
-          );
-      });
+          .where(and(eq(tenants.status, 'active'), gt(tenants.whatsappLimit, 0))),
+      );
       return rows.map((one) => one.id);
     },
 
     async work(tenantId, mayGoOn = () => true) {
-      let account = await accountOf(tenantId);
-      if (account !== undefined && account.checkAt <= now()) {
-        await check(account);
-        account = await accountOf(tenantId);
-      }
-      if (account?.status !== 'ready') return;
-      if (account.pausedUntil !== null && account.pausedUntil > now()) return;
-      const [tenant] = await inOne(tenantId, (tx) =>
-        tx
-          .select({ name: tenants.name, limit: tenants.whatsappLimit })
-          .from(tenants)
-          .where(eq(tenants.id, tenantId)),
-      );
+      const number = await readNumber();
+      // Refused for another restaurant a moment ago.
+      if (number.pausedUntil !== null && number.pausedUntil > now()) return;
+      const tenant = await nameOf(tenantId);
       if (tenant === undefined || tenant.limit === 0 || !(await isOn(tenantId))) return;
-      let outbox: Outbox;
-      try {
-        outbox = outboxOf(account, tenant.name);
-      } catch (err) {
-        if (!(err instanceof MetaError)) throw err;
-        await save(account, { status: 'failed', problem: err.problem });
-        return;
-      }
-      const result = await sendDue({
-        ...{ dataDb, session: { tenantId }, outbox, now, mayGoOn },
-      });
-      if (result.account !== undefined) {
-        logger.warn('whatsapp.paused');
-        await pause(account, result.account);
-      } else if (result.sent > 0 && account.pausedFor !== null) {
-        await save(account, { pausedUntil: null, pausedFor: null });
+      const month = monthOf(now());
+      const outbox: Outbox = {
+        restaurant: tenant.name,
+        kinds: KINDS.filter((kind) => number.texts[kind] === 'approved'),
+        reserve: () => reserve(tenantId, month),
+        giveBack: () => giveBack(tenantId, month),
+        async send(message) {
+          const answer = await meta.send({ ...message, about: `${tenantId}:${message.id}` });
+          if (answer.ok) await wrote(tenantId, message.to);
+          return answer;
+        },
+      };
+      const session = { tenantId };
+      const result = await sendDue({ dataDb, session, outbox, now, mayGoOn });
+      if (result.account !== undefined) await pause(result.account);
+      else if (result.sent > 0 && number.pausedFor !== null) {
+        await save({ pausedUntil: null, pausedFor: null });
       }
       if (result.texts.length > 0) {
-        const broken = Object.fromEntries(result.texts.map((kind: Kind) => [kind, 'refused']));
+        const broken = Object.fromEntries(result.texts.map((kind) => [kind, 'refused']));
         // Asked again later, as WhatsApp can open a text again.
-        await save(account, {
-          texts: { ...account.texts, ...broken },
-          checkAt: later(CHECK_FAILED_MS),
-        });
+        await save({ texts: { ...number.texts, ...broken }, checkAt: later(PAUSE_MS) });
       }
     },
   };
 }
-

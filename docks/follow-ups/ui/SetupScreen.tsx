@@ -24,7 +24,6 @@ import {
   type Template,
   type WhatsAppView,
 } from './model';
-import { NumberSection } from './NumberSection';
 import { REASONS } from './reasons';
 
 /** The messages and the rules, or one message: what follows `setup/` says which. */
@@ -74,20 +73,12 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
             })}
           </ul>
           {rules.data ? (
-            <>
-              <NumberSection
-                whatsApp={rules.data.whatsApp}
-                isOwner={isOwner}
-                onChange={rules.reload}
-              />
-              <RulesForm
-                key={rules.data.rules.way}
-                rules={rules.data.rules}
-                whatsApp={rules.data.whatsApp}
-                canChange={canChange}
-                onSaved={rules.reload}
-              />
-            </>
+            <RulesForm
+              rules={rules.data.rules}
+              whatsApp={rules.data.whatsApp}
+              canChange={canChange}
+              onSaved={rules.reload}
+            />
           ) : (
             <Waiting error={rules.error} reload={rules.reload} what="the rules" />
           )}
@@ -194,15 +185,15 @@ function MessageForm({
         />
       )}
       {!automatic && (
-      <TextArea
-        label="Message"
-        hint="{name} and {restaurant} are filled in for each guest."
-        rows={4}
-        maxLength={600}
-        value={form.words}
-        disabled={off}
-        onChange={(e) => set({ words: e.target.value })}
-      />
+        <TextArea
+          label="Message"
+          hint="{name} and {restaurant} are filled in for each guest."
+          rows={4}
+          maxLength={600}
+          value={form.words}
+          disabled={off}
+          onChange={(e) => set({ words: e.target.value })}
+        />
       )}
       <section aria-labelledby="example" className="flex flex-col gap-1">
         <h2 id="example" className="text-label-lg">
@@ -249,7 +240,7 @@ function isReviewLink(text: string): boolean {
 
 function RulesForm({
   rules,
-  whatsApp: { possible, limit, sent, number },
+  whatsApp: { phone, name, limit, sent, stuck, texts },
   canChange,
   onSaved,
 }: {
@@ -269,17 +260,16 @@ function RulesForm({
     from: String(rules.fromMinute),
     to: String(rules.toMinute),
     review: rules.reviewUrl ?? '',
-    aMonth: rules.mostAMonth === null ? '' : String(rules.mostAMonth),
   });
-  const connected = possible && limit > 0 && number !== null;
+  const connected = phone !== null && limit > 0;
   const automatic = form.way === 'automatic';
+  const waiting = KIND_LIST.filter((k) => texts[k] !== 'approved').map((k) => KIND_NAMES[k]);
   const set = (changes: Partial<typeof form>) => {
     setForm({ ...form, ...changes });
     setId(crypto.randomUUID());
   };
   const review = form.review.trim();
   const reviewOk = review === '' || isReviewLink(review);
-  const aMonth = form.aMonth.trim() === '' ? null : wholeNumber(form.aMonth, 1, limit);
   const hoursOk = Number(form.from) < Number(form.to);
   const off = !canChange || !online || busy;
   const save = () =>
@@ -291,8 +281,6 @@ function RulesForm({
           ...{ id, way: form.way, mostMessages: Number(form.most) },
           ...{ fromMinute: Number(form.from), toMinute: Number(form.to) },
           reviewUrl: review === '' ? null : review,
-          // Kept as it was while it cannot be typed.
-          mostAMonth: automatic ? (aMonth ?? null) : rules.mostAMonth,
         },
       });
       toast('Saved');
@@ -338,30 +326,28 @@ function RulesForm({
         error={reviewOk ? undefined : 'Paste the whole address, beginning with https.'}
         onChange={(e) => set({ review: e.target.value })}
       />
-      {(connected || automatic) && (
-        <Toggle
-          label="Send by itself"
-          hint="WhatsApp charges you for each message. Switched off, staff press Send."
-          checked={automatic}
-          disabled={off}
-          onChange={(on) => set({ way: on ? 'automatic' : 'tap' })}
-        />
-      )}
-      {automatic && limit > 0 && (
-        <Field
-          label="Most messages in a month"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={6}
-          value={form.aMonth}
-          disabled={off}
-          hint={`Left empty, up to ${limit}. Sent this month: ${sent}.`}
-          error={aMonth === undefined ? `Type a number from 1 to ${limit}.` : undefined}
-          onChange={(e) => set({ aMonth: e.target.value })}
-        />
+      <Toggle
+        label="Send by itself"
+        hint={
+          connected
+            ? `To guests who tap "Get messages on WhatsApp" on your menu or punch card. Messages come from ${name ?? phone} and name your restaurant. Staff can still write to the others.`
+            : 'Not switched on for your restaurant yet. Ask us for it. Until then staff press Send.'
+        }
+        checked={automatic}
+        disabled={off || (!connected && form.way === 'tap')}
+        onChange={(on) => set({ way: on ? 'automatic' : 'tap' })}
+      />
+      {automatic && connected && (
+        <p role="status" className="text-on-surface-variant">
+          {stuck
+            ? 'Messages wait just now, because something is wrong at WhatsApp. We are on it.'
+            : waiting.length > 0
+              ? `WhatsApp has not approved these yet: ${waiting.join(', ')}.`
+              : `${sent} of ${limit} sent this month.`}
+        </p>
       )}
       <Problem text={problem} />
-      <Button busy={busy} disabled={off || !reviewOk || !hoursOk || (automatic && aMonth === undefined)} onClick={save}>
+      <Button busy={busy} disabled={off || !reviewOk || !hoursOk} onClick={save}>
         Save rules
       </Button>
     </>

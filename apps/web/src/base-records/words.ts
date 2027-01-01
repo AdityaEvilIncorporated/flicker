@@ -146,7 +146,6 @@ const ACTIONS: Record<string, string> = {
   'follow_ups.birthday_changed': 'Guest’s birthday changed',
   'follow_ups.message_changed': 'Message to guests changed',
   'follow_ups.message_sent': 'Message sent to a guest',
-  'follow_ups.number_disconnected': 'WhatsApp number disconnected',
   'follow_ups.rules_changed': 'Rules for messages changed',
   'follow_ups.visit_noted': 'Guest’s visit noted',
   'points.guest_noted': 'Bill added to a guest’s points',

@@ -5,7 +5,7 @@ const EVERY_MS = 60_000;
 
 export interface WhatsAppJob {
   start(): void;
-  /** One look at every restaurant with a number. */
+  /** One look at our number, and at every restaurant that may send. */
   runOnce(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -16,7 +16,7 @@ export function createWhatsAppJob({
   logger,
   everyMs = EVERY_MS,
 }: {
-  readonly desk: Pick<WhatsAppDesk, 'whoIsConnected' | 'work'>;
+  readonly desk: Pick<WhatsAppDesk, 'check' | 'whoMaySend' | 'work'>;
   readonly logger: SafeLogger;
   readonly everyMs?: number;
 }): WhatsAppJob {
@@ -29,7 +29,8 @@ export function createWhatsAppJob({
 
   async function look(): Promise<void> {
     try {
-      for (const tenantId of await desk.whoIsConnected()) {
+      await desk.check();
+      for (const tenantId of await desk.whoMaySend()) {
         if (stopping) return;
         await desk.work(tenantId, () => !stopping).catch(failed);
       }

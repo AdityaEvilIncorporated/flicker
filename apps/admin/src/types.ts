@@ -87,12 +87,9 @@ export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   messages: {
     limit: number;
     sent: number;
-    number: {
-      phone: string;
-      name: string | null;
-      status: 'starting' | 'ready' | 'failed';
-      problem: string | null;
-    } | null;
+    /** Of our number. Null while there is none that works. */
+    phone: string | null;
+    problem: string | null;
   };
   seen: string | null;
   suspendAdvice: Advice | null;

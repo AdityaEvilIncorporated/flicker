@@ -21,7 +21,7 @@ import { createFaultWatch } from './health';
 import { createApiOffline } from './offline';
 import { createPayDesk, createPayJob, type PayService } from './pay';
 import { createDockTicker, type DockTickerOptions } from './ticker';
-import { createSeal, createWhatsAppDesk, createWhatsAppJob, type MetaService } from './whatsapp';
+import { createWhatsAppDesk, createWhatsAppJob, type MetaService } from './whatsapp';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -73,11 +73,13 @@ export interface StartOptions extends Pick<
     readonly everyMs?: number;
     readonly now?: () => number;
   };
-  /** WhatsApp, for messages that go out without staff. Left out, no restaurant can connect a number. */
+  /** Our WhatsApp number, for messages that go out without staff. Left out, none do. */
   readonly whatsApp?: {
     readonly meta: MetaService;
-    /** Encrypts what gives access to the restaurants' accounts. */
-    readonly key: string;
+    /** Hides the numbers of guests in the control database. */
+    readonly guestKey: string;
+    /** The diner app's address. */
+    readonly links: string;
     readonly everyMs?: number;
     readonly now?: () => Date;
   };
@@ -125,7 +127,8 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             jobs: open(urls.jobs, 2),
             dataDb: databases.data,
             meta: whatsApp.meta,
-            seal: createSeal(whatsApp.key),
+            guestKey: whatsApp.guestKey,
+            links: whatsApp.links,
             async isOn(tenantId) {
               const found = await loadTenantDockStates(databases.control, { tenantId }, given, {
                 ...(options.baseCapabilities !== undefined
@@ -152,7 +155,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         : given.map((dock) =>
             dock.manifest.id === 'follow-ups'
               ? createFollowUpsDock({
-                  whatsApp: numbers,
+                  whatsApp: numbers.view,
                   ...(whatsApp?.now !== undefined ? { now: whatsApp.now } : {}),
                 })
               : dock,

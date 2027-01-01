@@ -296,6 +296,8 @@ function Menu({
         </p>
       )}
 
+      {fresh && <DinerSlot name="guest.messages" context={{ code }} />}
+
       {lines.length > 0 && orders && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg bg-surface p-4">
           <Button

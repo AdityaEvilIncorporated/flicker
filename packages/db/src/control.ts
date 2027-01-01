@@ -447,30 +447,30 @@ export const tenantTextNotices = pgTable('tenant_text_notices', {
   toldAt: timestamp('told_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** A restaurant's own WhatsApp number. The token and the PIN are encrypted by the server. */
-export const whatsappAccounts = pgTable('whatsapp_accounts', {
-  tenantId: uuid('tenant_id').notNull(),
-  businessId: text('business_id').notNull(),
-  numberId: text('number_id').notNull(),
-  phone: text('phone').notNull(),
+/** The number that writes for every restaurant. One row. */
+export const whatsappNumber = pgTable('whatsapp_number', {
+  one: boolean('one').notNull(),
+  numberId: text('number_id'),
+  phone: text('phone'),
   name: text('name'),
-  token: text('token').notNull(),
-  pin: text('pin').notNull(),
-  status: text('status').$type<'starting' | 'ready' | 'failed'>().notNull().default('starting'),
   problem: text('problem'),
   texts: jsonb('texts')
     .$type<
-      Partial<
-        Record<'birthday' | 'thank_you' | 'win_back', 'waiting' | 'approved' | 'refused'>
-      >
+      Partial<Record<'birthday' | 'thank_you' | 'win_back', 'waiting' | 'approved' | 'refused'>>
     >()
-    .notNull()
-    .default({}),
-  checkAt: timestamp('check_at', { withTimezone: true }).notNull().defaultNow(),
+    .notNull(),
+  checkAt: timestamp('check_at', { withTimezone: true }).notNull(),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
   pausedFor: text('paused_for'),
-  connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Which restaurants a guest opened a chat with. `guest` is a keyed hash of their number. */
+export const whatsappChats = pgTable('whatsapp_chats', {
+  tenantId: uuid('tenant_id').notNull(),
+  guest: text('guest').notNull(),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+  writtenAt: timestamp('written_at', { withTimezone: true }),
 });
 
 export const whatsappCounts = pgTable('whatsapp_counts', {

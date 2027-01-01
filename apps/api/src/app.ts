@@ -42,12 +42,7 @@ import { mountBackupAlarm } from './backups';
 import { ENQUIRY_PATH, mountEnquiries } from './enquiries';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
-import {
-  mountMessageLinks,
-  mountWhatsApp,
-  WHATSAPP_MESSAGES,
-  type WhatsAppDesk,
-} from './whatsapp';
+import { mountMessageLinks, mountWhatsApp, WHATSAPP_MESSAGES, type WhatsAppDesk } from './whatsapp';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -66,7 +61,7 @@ export interface AppOptions extends StationOptions {
   readonly staff?: StaffService;
   /** Payments through the payment service. Left out, restaurants pay as before. */
   readonly pay?: PayDesk;
-  /** The restaurants' own WhatsApp numbers. Left out, nothing goes out by itself. */
+  /** The WhatsApp number that writes for every restaurant. Left out, nothing goes out by itself. */
   readonly whatsApp?: WhatsAppDesk;
   /** Printed codes and diner visits. */
   readonly diners?: DinerService;
@@ -354,7 +349,7 @@ export function createApp(options: AppOptions) {
     if (options.pay !== undefined) mountPay(app, { desk: options.pay, staff });
     if (options.whatsApp !== undefined) {
       mountWhatsApp(app, {
-        ...{ desk: options.whatsApp, staff },
+        desk: options.whatsApp,
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
     }

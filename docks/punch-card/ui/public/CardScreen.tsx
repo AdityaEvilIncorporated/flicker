@@ -1,4 +1,4 @@
-import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { DinerSlot, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { dayInWords, rupees } from '@flicker/dock-sdk/counter/words';
 import { Button, Empty, ErrorState, Loading, QrDisplay } from '@flicker/ui';
 import { useEffect, useState } from 'react';
@@ -21,7 +21,7 @@ interface Answer {
 export default function CardScreen({ rest }: ScreenProps) {
   const [place = '', card = ''] = rest.split('/');
   const path = `/api/public/${encodeURIComponent(place)}/docks/punch-card/cards/${encodeURIComponent(card)}`;
-  return <Card key={path} path={path} />;
+  return <Card key={path} path={path} place={place} />;
 }
 
 /** What this phone saw last, to show what is new since. */
@@ -48,7 +48,7 @@ function useNews(path: string, now: Answer['card'] | undefined) {
   };
 }
 
-function Card({ path }: { path: string }) {
+function Card({ path, place }: { path: string; place: string }) {
   const { data, error, reload } = useServer<Answer>(path);
   const news = useNews(path, data?.card);
   useEffect(() => {
@@ -115,6 +115,7 @@ function Card({ path }: { path: string }) {
         Show this code at the counter.
       </p>
       <QrDisplay value={window.location.href} label="Code of your card" />
+      <DinerSlot name="guest.messages" context={{ code: place }} />
     </div>
   );
 }

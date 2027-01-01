@@ -66,42 +66,41 @@ export function aboutCode(code: number): { about: MetaError['about']; problem: s
 
 export type TextState = 'waiting' | 'approved' | 'refused';
 export interface MetaNumber {
-  readonly id: string;
   readonly phone: string;
   readonly name: string | null;
-  /** Also used in the WhatsApp Business app on the restaurant's phone. */
-  readonly inApp: boolean;
   /** Ready for messages from a server. */
   readonly registered: boolean;
 }
+/** What we answer a guest who wrote. Each button comes back with its `id`. */
+export interface Answer {
+  readonly text: string;
+  readonly buttons?: readonly { readonly id: string; readonly title: string }[];
+}
 
+/** Our one number at Meta. */
 export interface MetaService {
-  /** Public: the page where an owner connects needs them. */
-  readonly appId: string;
-  readonly setupId: string;
-  readonly version: string;
+  /** The number that messages go out from. Another one is only another setting. */
+  readonly numberId: string;
   isFromMeta(body: Uint8Array, signature: string): boolean;
   /** Meta asks once whether the address is ours. */
   isOurCheck(token: string): boolean;
-  /** What the owner's page got, for a token to this restaurant's account only. */
-  exchange(code: string): Promise<string>;
-  numbers(businessId: string, token: string): Promise<MetaNumber[]>;
-  subscribe(businessId: string, token: string): Promise<void>;
-  unsubscribe(businessId: string, token: string): Promise<void>;
-  register(numberId: string, pin: string, token: string): Promise<void>;
-  texts(businessId: string, token: string): Promise<Partial<Record<Kind, TextState>>>;
-  addText(businessId: string, kind: Kind, token: string): Promise<TextState>;
-  send(numberId: string, token: string, message: AutomaticMessage): Promise<AutomaticAnswer>;
+  number(): Promise<MetaNumber>;
+  subscribe(): Promise<void>;
+  register(pin: string): Promise<void>;
+  texts(): Promise<Partial<Record<Kind, TextState>>>;
+  addText(kind: Kind): Promise<TextState>;
+  /** `about` comes back with each report on it. */
+  send(message: AutomaticMessage & { readonly about: string }): Promise<AutomaticAnswer>;
+  /** Only within 24 hours after the guest wrote, and from the number they wrote to. */
+  answer(from: string, phone: string, answer: Answer): Promise<void>;
 }
 
 const errorBody = z.object({ error: z.object({ code: z.number() }) });
 const listOf = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 const numberBody = z.object({
-  id: z.string(),
   display_phone_number: z.string().min(5).max(30),
   verified_name: z.string().max(200).nullish(),
   platform_type: z.string().optional(),
-  is_on_biz_app: z.boolean().optional(),
 });
 const stateOf = (status: string): TextState =>
   status === 'APPROVED'
@@ -111,16 +110,19 @@ const stateOf = (status: string): TextState =>
       : 'refused';
 
 export function createMeta({
-  appId,
-  setupId,
+  businessId,
+  numberId,
+  token,
   appSecret,
   verifyToken,
   links,
   fetch: ask = fetch,
 }: {
-  readonly appId: string;
-  /** The id of the "Facebook Login for Business" configuration. */
-  readonly setupId: string;
+  /** Of the WhatsApp account that holds the number. */
+  readonly businessId: string;
+  readonly numberId: string;
+  /** Of a system user, without an end. */
+  readonly token: string;
   readonly appSecret: string;
   readonly verifyToken: string;
   /** The diner app's address, where the button in a message leads. */
@@ -132,26 +134,25 @@ export function createMeta({
     return x !== undefined && y !== undefined && timingSafeEqual(x, y);
   };
 
+  // With "Require app secret" at Meta, a token that somebody steals is of no use alone.
+  const proof = createHmac('sha256', appSecret).update(token).digest('hex');
+
   async function call<T>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST',
     path: string,
     answer: z.ZodType<T>,
-    { token, query = {}, body }: { token?: string; query?: Record<string, string>; body?: object },
+    { query = {}, body }: { query?: Record<string, string>; body?: object } = {},
   ): Promise<T> {
     const url = new URL(`${BASE}/${path}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
-    if (token !== undefined) {
-      // A token that somebody steals is of no use without our secret.
-      const proof = createHmac('sha256', appSecret).update(token).digest('hex');
-      url.searchParams.set('appsecret_proof', proof);
-    }
+    url.searchParams.set('appsecret_proof', proof);
     let status: number;
     let found: unknown;
     try {
       const res = await ask(url, {
         method,
         headers: {
-          ...(token !== undefined ? { authorization: `Bearer ${token}` } : {}),
+          authorization: `Bearer ${token}`,
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -175,51 +176,36 @@ export function createMeta({
   const done = z.object({ success: z.literal(true) });
 
   return {
-    ...{ appId, setupId, version: VERSION },
+    numberId,
     isFromMeta(body, signature) {
       const expected = `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
       return sameText(signature, expected);
     },
     isOurCheck: (token) => sameText(token, verifyToken),
 
-    async exchange(code) {
-      const query = { client_id: appId, client_secret: appSecret, code };
-      const answer = z.object({ access_token: z.string().min(1).max(2000) });
-      return (await call('GET', 'oauth/access_token', answer, { query })).access_token;
+    async number() {
+      const fields = 'display_phone_number,verified_name,platform_type';
+      const found = await call('GET', numberId, numberBody, { query: { fields } });
+      return {
+        phone: found.display_phone_number,
+        name: found.verified_name?.trim() || null,
+        registered: found.platform_type === 'CLOUD_API',
+      };
     },
-    async numbers(businessId, token) {
-      const fields = 'id,display_phone_number,verified_name,platform_type,is_on_biz_app';
-      const { data } = await call('GET', `${businessId}/phone_numbers`, listOf(numberBody), {
-        token,
-        query: { fields, limit: '100' },
-      });
-      return data.map((n) => ({
-        id: n.id,
-        phone: n.display_phone_number,
-        name: n.verified_name?.trim() || null,
-        inApp: n.is_on_biz_app === true,
-        registered: n.platform_type === 'CLOUD_API',
-      }));
+    async subscribe() {
+      await call('POST', `${businessId}/subscribed_apps`, done);
     },
-    async subscribe(businessId, token) {
-      await call('POST', `${businessId}/subscribed_apps`, done, { token });
-    },
-    async unsubscribe(businessId, token) {
-      await call('DELETE', `${businessId}/subscribed_apps`, done, { token });
-    },
-    async register(numberId, pin, token) {
+    async register(pin) {
       const body = { messaging_product: 'whatsapp', pin };
-      await call('POST', `${numberId}/register`, done, { token, body });
+      await call('POST', `${numberId}/register`, done, { body });
     },
-    async texts(businessId, token) {
+    async texts() {
       const item = z.object({ name: z.string(), language: z.string(), status: z.string() });
       const found: Partial<Record<Kind, TextState>> = {};
-      // One by one: a restaurant can have hundreds of its own.
       await Promise.all(
         KINDS.map(async (kind) => {
           const { name } = AUTOMATIC_TEXTS[kind];
           const { data } = await call('GET', `${businessId}/message_templates`, listOf(item), {
-            token,
             query: { name, fields: 'name,language,status', limit: '100' },
           });
           // Meta also finds names that only contain this one.
@@ -229,13 +215,12 @@ export function createMeta({
       );
       return found;
     },
-    async addText(businessId, kind, token) {
+    async addText(kind) {
       const { name, words, button } = AUTOMATIC_TEXTS[kind];
       const link = `${links}/api/m/`;
       const example = `${'0'.repeat(16)}-${'0'.repeat(16)}`;
       const answer = z.object({ id: z.string(), status: z.string() });
       const { status } = await call('POST', `${businessId}/message_templates`, answer, {
-        token,
         body: {
           ...{ name, language: AUTOMATIC_LANGUAGE, category: 'MARKETING' },
           components: [
@@ -253,19 +238,17 @@ export function createMeta({
       });
       return stateOf(status);
     },
-    async send(numberId, token, { id, to, kind, guest, restaurant, page }) {
+    async send({ id, to, kind, guest, restaurant, page, about }) {
       const text = (value: string) => ({ type: 'text', text: value });
       const answer = z.object({
         messages: z.array(z.object({ id: z.string().min(1).max(200) })).min(1),
       });
       try {
         const { messages } = await call('POST', `${numberId}/messages`, answer, {
-          token,
           body: {
             ...{ messaging_product: 'whatsapp', recipient_type: 'individual', type: 'template' },
             to: to.replace(/\D/g, ''),
-            // Comes back with each report about it.
-            biz_opaque_callback_data: id,
+            biz_opaque_callback_data: about,
             template: {
               name: AUTOMATIC_TEXTS[kind].name,
               language: { code: AUTOMATIC_LANGUAGE },
@@ -274,7 +257,7 @@ export function createMeta({
                 { type: 'button', sub_type: 'url', index: '0', parameters: [text(page)] },
                 {
                   ...{ type: 'button', sub_type: 'quick_reply', index: '1' },
-                  parameters: [{ type: 'payload', payload: 'stop' }],
+                  parameters: [{ type: 'payload', payload: `stop:${id}` }],
                 },
               ],
             },
@@ -285,6 +268,26 @@ export function createMeta({
         if (!(err instanceof MetaError)) throw err;
         return { ok: false, problem: err.problem, about: err.about };
       }
+    },
+    async answer(from, phone, { text, buttons = [] }) {
+      const answer = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
+      const reply = buttons.map(({ id, title }) => ({
+        type: 'reply',
+        // Meta allows 20 letters on a button.
+        reply: { id, title: title.length > 20 ? `${title.slice(0, 19).trim()}…` : title },
+      }));
+      await call('POST', `${from}/messages`, answer, {
+        body: {
+          ...{ messaging_product: 'whatsapp', recipient_type: 'individual' },
+          to: phone.replace(/\D/g, ''),
+          ...(reply.length === 0
+            ? { type: 'text', text: { preview_url: false, body: text } }
+            : {
+                type: 'interactive',
+                interactive: { type: 'button', body: { text }, action: { buttons: reply } },
+              }),
+        },
+      });
     },
   };
 }

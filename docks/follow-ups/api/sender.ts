@@ -11,7 +11,7 @@ import { listDue } from './due';
 import { beginMessage, decideMessage } from './messages';
 import { newestRules, Refused, type Act } from './store';
 
-/** The automatic way: the server sends over the restaurant's own WhatsApp number (apps/api/src/whatsapp). */
+/** The automatic way: the server sends from the number that all restaurants share (apps/api/src/whatsapp). */
 
 export interface AutomaticMessage {
   /** Ours. Reports about the message bring it back. */
@@ -35,13 +35,13 @@ export type AutomaticAnswer =
        */
       readonly about: 'account' | 'text' | 'guest' | 'unknown';
     };
-/** One restaurant's number, and its limit. */
+/** The shared number, for one restaurant and within its limit. */
 export interface Outbox {
-  /** The texts that WhatsApp approved for it. The others are not sent. */
+  /** The texts that WhatsApp approved. The others are not sent. */
   readonly kinds: readonly Kind[];
   readonly restaurant: string;
   /** Counts one more in this month, before it leaves. False when the limit is reached. */
-  reserve(ownLimit: number | null): Promise<boolean>;
+  reserve(): Promise<boolean>;
   /** It certainly did not go. */
   giveBack(): Promise<void>;
   send(message: AutomaticMessage): Promise<AutomaticAnswer>;
@@ -69,7 +69,7 @@ export interface Sent {
 const LOST_MINUTES = 10;
 
 /**
- * Sends what is due for one restaurant. Call it only while the dock is on. Each message is saved as
+ * Sends what is due for one restaurant, to guests who opened its chat. Call it only while the dock is on. Each message is saved as
  * begun before it leaves and is never tried again once it may have gone, so a crash can lose one but
  * never send one twice.
  */
@@ -86,7 +86,7 @@ export async function sendDue({
       work({ ...{ tx, session, at: now(), staffId: null, deviceId: null } }),
     );
   const m = t.messages;
-  const { due, ownLimit } = await inOne(async (act) => {
+  const due = await inOne(async (act) => {
     await act.tx
       .update(m)
       .set({ state: 'failed', problem: 'lost', decidedAt: act.at })
@@ -97,20 +97,20 @@ export async function sendDue({
         ),
       );
     const rules = await newestRules(act);
-    const ownLimit = rules.mostAMonth;
-    if (rules.way !== 'automatic' || isQuiet(act.at, rules)) return { due: [], ownLimit };
-    return { due: (await listDue(act, most, rules)).due, ownLimit };
+    if (rules.way !== 'automatic' || isQuiet(act.at, rules)) return [];
+    return (await listDue(act, most, rules, true)).due;
   });
   const counts = { sent: 0, failed: 0 };
   const broken = new Set<Kind>();
   for (const { guestId, kind, about } of due) {
     if (!outbox.kinds.includes(kind) || broken.has(kind)) continue;
-    if (!mayGoOn() || !(await outbox.reserve(ownLimit))) break;
+    if (!mayGoOn() || !(await outbox.reserve())) break;
     const begun = await inOne(async (act) => {
       // Somebody may have changed back to sending by hand meanwhile.
       if ((await newestRules(act)).way !== 'automatic') return undefined;
       const input = { id: crypto.randomUUID(), guestId, kind, about };
       const { message, guest, name } = await beginMessage(act, input, 'automatic');
+      if (guest.chattedAt === null) throw new Refused({ reason: 'no_chat' });
       const phone = await phoneForMessage(act.tx, session.tenantId, guest.customerId);
       const [place] = await codesForPlaces(act.tx, session, [session.tenantId]);
       if (phone === null || place === undefined) throw new Refused({ reason: 'no_consent' });

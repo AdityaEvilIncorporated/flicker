@@ -6,7 +6,7 @@ export const KINDS = ['birthday', 'thank_you', 'win_back'] as const;
 export type Kind = (typeof KINDS)[number];
 export type Way = 'tap' | 'automatic';
 export type MessageState = 'open' | 'sent' | 'skipped' | 'cancelled' | 'failed';
-export type VisitSource = 'rewards' | 'punch_card' | 'staff';
+export type VisitSource = 'rewards' | 'punch_card' | 'staff' | 'whatsapp';
 
 const at = (column: string) => timestamp(column, { withTimezone: true });
 const ids = { tenantId: uuid('tenant_id').notNull(), id: uuid('id').notNull() };
@@ -20,7 +20,6 @@ export const rules = pgTable('dk_follow_ups_rules', {
   fromMinute: integer('from_minute').notNull(),
   toMinute: integer('to_minute').notNull(),
   reviewUrl: text('review_url'),
-  mostAMonth: integer('most_a_month'),
   staffId: uuid('staff_id'),
   createdAt,
 });
@@ -41,6 +40,7 @@ export const guests = pgTable('dk_follow_ups_guests', {
   customerId: uuid('customer_id').notNull(),
   code: text('code').notNull(),
   birthday: text('birthday'),
+  chattedAt: at('chatted_at'),
   ...by,
   createdAt,
 });
@@ -79,10 +79,9 @@ export const messages = pgTable('dk_follow_ups_messages', {
 export const replies = pgTable('dk_follow_ups_replies', {
   ...ids,
   providerId: text('provider_id').notNull(),
-  customerId: uuid('customer_id'),
-  phone: text('phone'),
+  customerId: uuid('customer_id').notNull(),
   messageId: uuid('message_id'),
-  kind: text('kind').$type<'text' | 'button' | 'other'>().notNull(),
+  kind: text('kind').$type<'start' | 'text' | 'button' | 'other'>().notNull(),
   body: text('body'),
   isStop: boolean('is_stop').notNull(),
   receivedAt: at('received_at').notNull(),

@@ -5,18 +5,18 @@ import type { RestaurantPage } from './types';
 import { count } from './words';
 
 const PROBLEMS: Record<string, string> = {
-  payment: 'WhatsApp has no working payment method for it',
-  access: 'We have no access any more. The owner has to connect it again',
-  blocked: 'WhatsApp blocked the account',
-  name: 'WhatsApp has not approved the name',
-  number: 'The number does not work at WhatsApp',
+  payment: 'WhatsApp has no working card. Add one in WhatsApp Manager',
+  access: 'WhatsApp refuses our token. Make a new one and save it',
+  blocked: 'WhatsApp blocked our account. WhatsApp Manager says why',
+  name: 'WhatsApp has not approved our name yet',
+  number: 'Our number does not work at WhatsApp',
   busy: 'WhatsApp asked us to send less for now',
 };
 
-/** The restaurant's own WhatsApp number, and how many messages may go out without staff. */
+/** How many messages may go out for this restaurant without staff. */
 export function MessageLimit({
   id,
-  messages: { limit, sent, number },
+  messages: { limit, sent, phone, problem },
   boss,
   onDone,
 }: {
@@ -33,22 +33,20 @@ export function MessageLimit({
       <Rows>
         <Row
           title={limit === 0 ? 'Not allowed' : `${sent} of ${limit} sent this month`}
-          text="Follow-ups that go out without staff. The restaurant pays WhatsApp for each"
-          end={<Chip status={limit === 0 ? 'overdue' : 'ready'} label={limit === 0 ? 'Off' : 'On'} />}
+          text="Follow-ups that go out without staff. We pay WhatsApp for each"
+          end={
+            <Chip status={limit === 0 ? 'overdue' : 'ready'} label={limit === 0 ? 'Off' : 'On'} />
+          }
         />
-        {number && (
+        {(problem !== null || phone === null) && (
           <Row
-            title={number.name ? `${number.name}, ${number.phone}` : number.phone}
-            text={
-              number.problem
-                ? (PROBLEMS[number.problem] ?? 'Something is wrong at WhatsApp')
-                : number.status === 'ready'
-                  ? 'The restaurant’s own number'
-                  : 'Being set up at WhatsApp'
+            title={
+              problem === null
+                ? 'The server has no WhatsApp number yet'
+                : (PROBLEMS[problem] ?? 'Something is wrong at WhatsApp')
             }
-            end={
-              number.problem ? <Chip status="overdue" label="Problem" /> : undefined
-            }
+            text="Nothing goes out for any restaurant until this is mended"
+            end={<Chip status="overdue" label="Problem" />}
           />
         )}
       </Rows>
@@ -74,7 +72,7 @@ export function MessageLimit({
             >
               {next === 0
                 ? 'No more messages go out without staff.'
-                : `Up to ${count(next, 'message')} a month can go out without staff, once the owner has connected a number.`}
+                : `Up to ${count(next, 'message')} a month can go out, to guests who asked for them on WhatsApp.`}
             </ReasonButton>
           )}
         </div>

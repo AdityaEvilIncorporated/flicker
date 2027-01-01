@@ -27,7 +27,7 @@ async function candidates(
   { tx, session, at }: Look,
   rules: Rules,
   templates: readonly Template[],
-  guestId?: string,
+  { guestId, chatting = false }: { readonly guestId?: string; readonly chatting?: boolean } = {},
 ): Promise<Due[]> {
   const { tenantId } = session;
   const now = sql`${at.toISOString()}::timestamptz`;
@@ -102,6 +102,7 @@ async function candidates(
        AND (had.newest IS NULL
             OR (had.newest AT TIME ZONE 'Asia/Kolkata')::date < ${today}::date)
        ${guestId === undefined ? sql`` : sql`AND o.guest_id = ${guestId}`}
+       ${chatting ? sql`AND g.chatted_at IS NOT NULL` : sql``}
      ORDER BY o.turn, o.since DESC, o.guest_id`);
   return rows.flatMap((r) => {
     const template = kinds.get(r.kind);
@@ -127,12 +128,15 @@ export async function listDue(
   look: Look,
   limit: number,
   rules?: Rules,
+  /** Only those who opened the restaurant's chat on WhatsApp. */
+  chatting = false,
 ): Promise<{ readonly due: DueFor[]; readonly more: boolean }> {
   const { tx, session } = look;
   const all = await candidates(
     look,
     rules ?? (await newestRules(look)),
     await newestTemplates(look),
+    { chatting },
   );
   const due: DueFor[] = [];
   for (let from = 0; from < all.length && due.length <= limit; from += STEP) {
@@ -156,6 +160,6 @@ export async function listDue(
 
 /** What is due for one guest, if anything. Lock the guest first. */
 export async function dueFor(look: Look, rules: Rules, guestId: string): Promise<Due | undefined> {
-  const [one] = await candidates(look, rules, await newestTemplates(look), guestId);
+  const [one] = await candidates(look, rules, await newestTemplates(look), { guestId });
   return one;
 }

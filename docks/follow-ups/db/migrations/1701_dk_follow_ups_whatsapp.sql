@@ -1,8 +1,13 @@
 -- Messages that the server sends by itself: what became of each, and what guests answer (T-122).
 
--- The restaurant's own limit in a calendar month, as it pays for them. Empty: only the platform's.
-ALTER TABLE dk_follow_ups_rules ADD COLUMN most_a_month integer
-  CHECK (most_a_month BETWEEN 1 AND 100000);
+-- When the guest last opened our chat on WhatsApp for this restaurant. Only those who did can get a
+-- message that no person sends.
+ALTER TABLE dk_follow_ups_guests ADD COLUMN chatted_at timestamptz;
+GRANT UPDATE (chatted_at) ON dk_follow_ups_guests TO flicker_app;
+-- Whoever opens it from the restaurant's page is there.
+ALTER TABLE dk_follow_ups_visits DROP CONSTRAINT dk_follow_ups_visits_source_check;
+ALTER TABLE dk_follow_ups_visits ADD CONSTRAINT dk_follow_ups_visits_source_check
+  CHECK (source IN ('rewards', 'punch_card', 'staff', 'whatsapp'));
 
 -- What WhatsApp reported later. Reports can come twice and in any order, so each has its own place.
 ALTER TABLE dk_follow_ups_messages
@@ -26,19 +31,18 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- What guests wrote to the restaurant's number.
+-- What guests wrote to this restaurant, in the chat that all restaurants share. The server keeps a
+-- message only at the restaurant that it is for. The number is in the base's record of the customer.
 CREATE TABLE dk_follow_ups_replies (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   -- WhatsApp's id. The same one can be told to us many times.
   provider_id text NOT NULL CHECK (length(provider_id) BETWEEN 1 AND 200),
-  -- The customer with that number, if there is one. Their number is then only in the base's record.
-  customer_id uuid,
-  -- Somebody else's number. Emptied with the text after some months.
-  phone text CHECK (phone ~ '^\+[1-9][0-9]{6,14}$'),
+  customer_id uuid NOT NULL,
   -- Which of our messages it answers.
   message_id uuid,
-  kind text NOT NULL CHECK (kind IN ('text', 'button', 'other')),
+  kind text NOT NULL CHECK (kind IN ('start', 'text', 'button', 'other')),
+  -- Emptied after some months, and when the customer is deleted.
   body text CHECK (length(body) BETWEEN 1 AND 4096),
   -- It asked for no more messages.
   is_stop boolean NOT NULL,
@@ -46,7 +50,6 @@ CREATE TABLE dk_follow_ups_replies (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, provider_id),
-  CHECK (customer_id IS NULL OR phone IS NULL),
   FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
     DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (tenant_id, message_id) REFERENCES dk_follow_ups_messages (tenant_id, id)
@@ -54,20 +57,20 @@ CREATE TABLE dk_follow_ups_replies (
 );
 CREATE INDEX dk_follow_ups_replies_newest
   ON dk_follow_ups_replies (tenant_id, received_at DESC, id DESC);
-CREATE INDEX dk_follow_ups_replies_customer ON dk_follow_ups_replies (tenant_id, customer_id);
+CREATE INDEX dk_follow_ups_replies_customer
+  ON dk_follow_ups_replies (tenant_id, customer_id, received_at DESC);
 CREATE INDEX dk_follow_ups_replies_old ON dk_follow_ups_replies (tenant_id, received_at)
-  WHERE body IS NOT NULL OR phone IS NOT NULL;
+  WHERE body IS NOT NULL;
 SELECT app.protect('dk_follow_ups_replies');
 SELECT app.forget_with_customer('dk_follow_ups_replies', 'body');
 GRANT SELECT, INSERT ON dk_follow_ups_replies TO flicker_app;
 GRANT SELECT ON dk_follow_ups_replies TO flicker_jobs;
-GRANT UPDATE (phone, body) ON dk_follow_ups_replies TO flicker_app;
--- They can only be emptied.
+GRANT UPDATE (body) ON dk_follow_ups_replies TO flicker_app;
+-- It can only be emptied.
 CREATE FUNCTION dk_follow_ups_only_empty() RETURNS trigger
 LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
-  IF (NEW.phone IS NOT NULL AND NEW.phone IS DISTINCT FROM OLD.phone)
-     OR (NEW.body IS NOT NULL AND NEW.body IS DISTINCT FROM OLD.body) THEN
+  IF NEW.body IS NOT NULL AND NEW.body IS DISTINCT FROM OLD.body THEN
     RAISE EXCEPTION 'What a guest wrote cannot be changed' USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NEW;

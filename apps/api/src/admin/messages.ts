@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { monthOf } from '../whatsapp';
 import type { AdminAccess } from './access';
 
-const { tenants, whatsappAccounts: a, whatsappCounts: n } = control;
+const { tenants, whatsappCounts: n, whatsappNumber: w } = control;
 
-/** How a restaurant's own WhatsApp number is doing. Never its token. */
+/** How many go out by themselves for a restaurant, and how the number is that writes for all of them. */
 export async function readMessages(tx: Tx, tenantId: string, at: Date) {
   const [tenant] = await tx
     .select({ limit: tenants.whatsappLimit })
@@ -20,31 +20,20 @@ export async function readMessages(tx: Tx, tenantId: string, at: Date) {
     .select({ sent: n.sent })
     .from(n)
     .where(and(eq(n.tenantId, tenantId), eq(n.month, monthOf(at))));
-  const [number] = await tx
-    .select({
-      ...{ phone: a.phone, name: a.name, status: a.status, problem: a.problem },
-      ...{ pausedFor: a.pausedFor, pausedUntil: a.pausedUntil },
-    })
-    .from(a)
-    .where(eq(a.tenantId, tenantId));
+  const [number] = await tx.select().from(w);
+  const paused = number?.pausedUntil != null && number.pausedUntil > at ? number.pausedFor : null;
   return {
     limit: tenant?.limit ?? 0,
     sent: count?.sent ?? 0,
-    number:
-      number === undefined
-        ? null
-        : {
-            ...{ phone: number.phone, name: number.name, status: number.status },
-            problem:
-              number.problem ??
-              (number.pausedUntil !== null && number.pausedUntil > at ? number.pausedFor : null),
-          },
+    /** Null while the server has no number that works. */
+    phone: number?.phone ?? null,
+    problem: number?.problem ?? paused,
   };
 }
 
 /**
- * The most messages that the server sends for one restaurant in a month. 0 stops them at once. The
- * restaurant pays WhatsApp for each, and can choose a lower limit of its own.
+ * The most messages that the server sends for one restaurant in a month. 0 stops them at once. We
+ * pay WhatsApp for each, and too many unwanted ones would harm the number for every restaurant.
  */
 export function mountMessageLimit(
   app: Hono<StationEnv>,

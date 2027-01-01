@@ -37,7 +37,8 @@ export const AUTOMATIC_TEXTS: Readonly<Record<Kind, AutomaticText>> = {
   },
   birthday: {
     name: 'followup_birthday_v1',
-    words: 'Happy birthday, {{1}}! Best wishes from everyone at {{2}}. We hope you have a lovely day.',
+    words:
+      'Happy birthday, {{1}}! Best wishes from everyone at {{2}}. We hope you have a lovely day.',
     button: 'Open your page',
     nobody: 'dear guest',
   },
@@ -54,7 +55,13 @@ export const filledIn = (text: string, most: number): string =>
 export function automaticMessage(kind: Kind, name: string | null, restaurant: string): string {
   const text = AUTOMATIC_TEXTS[kind];
   const guest = filledIn(name ?? '', 60) || text.nobody;
-  return text.words
-    .replace('{{1}}', () => guest)
-    .replace('{{2}}', () => filledIn(restaurant, 100));
+  return text.words.replace('{{1}}', () => guest).replace('{{2}}', () => filledIn(restaurant, 100));
+}
+
+/** What the guest's phone fills in when they ask for messages. They send it themselves. */
+export const startText = (restaurant: string, code: string): string =>
+  `Hi! I would like to get messages from ${filledIn(restaurant, 100)} here. Code: ${code}`;
+/** The code of the restaurant's page in such a text, also when somebody changed the words. */
+export function startCodeIn(body: string): string | undefined {
+  return /\bcode\W{0,3}([0-9a-hjkmnp-tv-z]{16})\b/i.exec(body)?.[1]?.toLowerCase();
 }

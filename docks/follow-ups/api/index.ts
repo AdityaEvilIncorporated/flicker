@@ -24,7 +24,6 @@ import { agree, setBirthday, stopByStaff, takeRow } from './guests';
 import {
   agreeInput,
   birthdayInput,
-  disconnectInput,
   doneInput,
   guestInput,
   id as idText,
@@ -53,7 +52,17 @@ import {
 } from './store';
 
 export { createFollowUpsConsumer, followUpsConsumer } from './events';
-export { noteReply, noteReport, noteStop, type Reply, type Report } from './heard';
+export {
+  asksToStop,
+  findOwnMessage,
+  noteReply,
+  noteReport,
+  noteStop,
+  openChat,
+  type Reply,
+  type Report,
+} from './heard';
+export { startCodeIn } from '../automatic';
 export {
   sendDue,
   type AutomaticAnswer,
@@ -61,12 +70,7 @@ export {
   type Outbox,
   type SendDueOptions,
 } from './sender';
-export {
-  AUTOMATIC_FOOTER,
-  AUTOMATIC_LANGUAGE,
-  AUTOMATIC_TEXTS,
-  STOP_BUTTON,
-} from '../automatic';
+export { AUTOMATIC_FOOTER, AUTOMATIC_LANGUAGE, AUTOMATIC_TEXTS, STOP_BUTTON } from '../automatic';
 export { KINDS, type Kind } from '../db/schema';
 export type { Result } from './results';
 export type { GuestView, Rules } from './store';
@@ -96,40 +100,32 @@ function principalOf(c: Ctx): Principal {
   return principal;
 }
 
-/** How one restaurant's own WhatsApp number is doing. */
+/** The WhatsApp number that writes for every restaurant, as it is for one of them. */
 export interface WhatsAppView {
-  /** False while the server cannot connect any number. */
-  readonly possible: boolean;
-  /** The platform's limit for this calendar month. 0: this restaurant cannot send by itself. */
+  /** The number as guests see it. Null while the server has none that works. */
+  readonly phone: string | null;
+  /** The name that guests see. */
+  readonly name: string | null;
+  /** The most messages for this restaurant in this calendar month. 0: none goes by itself. */
   readonly limit: number;
   readonly sent: number;
-  readonly number: {
-    readonly phone: string;
-    readonly name: string | null;
-    readonly status: 'starting' | 'ready' | 'failed';
-    /** Why nothing goes now, such as `payment`. */
-    readonly problem: string | null;
-    readonly texts: Readonly<Partial<Record<t.Kind, 'waiting' | 'approved' | 'refused'>>>;
-  } | null;
+  /** Something is wrong at WhatsApp, so nothing goes now. */
+  readonly stuck: boolean;
+  readonly texts: Readonly<Partial<Record<t.Kind, 'waiting' | 'approved' | 'refused'>>>;
 }
-/** The server's side of it (apps/api/src/whatsapp). */
-export interface WhatsAppNumbers {
-  view(tenantId: string): Promise<WhatsAppView>;
-  disconnect(tenantId: string): Promise<void>;
-}
-const NO_NUMBERS: WhatsAppNumbers = {
-  view: async () => ({ possible: false, limit: 0, sent: 0, number: null }),
-  disconnect: async () => undefined,
-};
+/** The server's side of it is in apps/api/src/whatsapp. */
+export type WhatsAppFor = (tenantId: string) => Promise<WhatsAppView>;
+const NO_WHATSAPP: WhatsAppFor = async () => ({
+  ...{ phone: null, name: null, limit: 0, sent: 0, stuck: false, texts: {} },
+});
 
 export interface FollowUpsOptions {
   readonly now?: () => Date;
   /** Left out, nothing can be made automatic. */
-  readonly whatsApp?: WhatsAppNumbers;
+  readonly whatsApp?: WhatsAppFor;
 }
 type Settled = Required<FollowUpsOptions>;
-const isConnected = ({ possible, limit, number }: WhatsAppView) =>
-  possible && limit > 0 && number !== null;
+const isConnected = ({ phone, limit }: WhatsAppView) => phone !== null && limit > 0;
 
 function registerRoutes(
   app: Hono<StationEnv>,
@@ -182,16 +178,16 @@ function registerRoutes(
   // How and what
 
   app.get('/rules', mayServe, async (c) => {
-    const number = await whatsApp.view(deps.getSession(c).tenantId);
+    const view = await whatsApp(deps.getSession(c).tenantId);
     return c.json(
-      await look(c, async (act) => ({ rules: await newestRules(act), whatsApp: number })),
+      await look(c, async (act) => ({ rules: await newestRules(act), whatsApp: view })),
     );
   });
 
   app.post('/rules', mayManage, async (c) => {
     const input = await readJson(c, rulesInput);
     // Asked before the transaction begins (L-067).
-    const connected = isConnected(await whatsApp.view(deps.getSession(c).tenantId));
+    const connected = isConnected(await whatsApp(deps.getSession(c).tenantId));
     return change(c, async (act) => {
       if (input.way === 'automatic' && !connected) refuse('not_connected');
       const { tx, session, staffId } = act;
@@ -205,25 +201,6 @@ function registerRoutes(
       }
       const body = { rules: await newestRules(act) };
       return { repeat: added.length === 0, record: input.id, body };
-    });
-  });
-
-  /** Only the owner by their own email sign-in, as they connected it. Staff then press Send again. */
-  app.post('/number/disconnect', mayManage, async (c) => {
-    if (principalOf(c).kind !== 'owner') throw new AppError('FORBIDDEN');
-    const { id } = await readJson(c, disconnectInput);
-    const { tenantId } = deps.getSession(c);
-    await whatsApp.disconnect(tenantId);
-    return change(c, async (act) => {
-      const rules = await newestRules(act);
-      if (rules.way === 'automatic') {
-        await act.tx
-          .insert(t.rules)
-          .values({ tenantId, staffId: act.staffId, ...rules, id, way: 'tap' })
-          .onConflictDoNothing();
-      }
-      await act.log({ action: 'follow_ups.number_disconnected', recordId: id });
-      return { repeat: false, record: id, body: { ok: true } };
     });
   });
 
@@ -639,22 +616,20 @@ function registerRoutes(
 
 export function createFollowUpsDock({
   now = () => new Date(),
-  whatsApp = NO_NUMBERS,
+  whatsApp = NO_WHATSAPP,
 }: FollowUpsOptions = {}) {
   return defineDock({
     manifest: followUpsManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, { now, whatsApp }),
-    registerPublicRoutes: (app, deps) => registerFollowUpsPublicRoutes(app, deps, now),
+    registerPublicRoutes: (app, deps) =>
+      registerFollowUpsPublicRoutes(app, deps, { now, whatsApp }),
     registerDinerRoutes: (app, deps) => registerFollowUpsDinerRoutes(app, deps, now),
     onTick: ({ tx, session, now: at }) => forgetOldReplies({ tx, session, at }),
     /** A message that is due is not open work: switched off, it is simply not sent. */
     openItems: async () => [],
     // Whoever wants no more messages can always say so, and what was opened can be decided.
     whenReadOnly: {
-      finishes: [
-        ...['POST /stop', 'POST /guests/:id/stop', 'POST /messages/:id/done'],
-        'POST /number/disconnect',
-      ],
+      finishes: ['POST /stop', 'POST /guests/:id/stop', 'POST /messages/:id/done'],
       publicPages: ['GET /guests/:guest'],
     },
   });

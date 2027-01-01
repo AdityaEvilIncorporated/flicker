@@ -39,7 +39,7 @@ export type Message = typeof t.messages.$inferSelect;
 export type Template = typeof t.templates.$inferSelect;
 export type Rules = Pick<
   typeof t.rules.$inferSelect,
-  'way' | 'mostMessages' | 'fromMinute' | 'toMinute' | 'reviewUrl' | 'mostAMonth'
+  'way' | 'mostMessages' | 'fromMinute' | 'toMinute' | 'reviewUrl'
 >;
 
 // How and what
@@ -53,8 +53,8 @@ export async function newestRules({ tx, session }: Ask): Promise<Rules> {
     .orderBy(desc(r.createdAt), desc(r.id))
     .limit(1);
   if (row === undefined) return FIRST_RULES;
-  const { way, mostMessages, fromMinute, toMinute, reviewUrl, mostAMonth } = row;
-  return { way, mostMessages, fromMinute, toMinute, reviewUrl, mostAMonth };
+  const { way, mostMessages, fromMinute, toMinute, reviewUrl } = row;
+  return { way, mostMessages, fromMinute, toMinute, reviewUrl };
 }
 
 /** The newest of each kind, also those that are switched off. */

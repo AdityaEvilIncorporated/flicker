@@ -467,6 +467,41 @@ export async function stopMessagesFromGuest(
 }
 
 /**
+ * A guest wrote to the restaurant themselves and asked for its messages, so that the number is theirs
+ * and nobody else answers for them. Without a place it is the first outlet's.
+ */
+export async function agreeFromGuest(
+  tx: Tx,
+  tenantId: string,
+  answer: {
+    readonly id: string;
+    readonly customerId: string;
+    readonly outletId?: string | undefined;
+  },
+): Promise<void> {
+  const { id, customerId } = answer;
+  const row = await lockCustomer(tx, tenantId, customerId);
+  if (row.phone === null) throw new AppError('VALIDATION_FAILED');
+  let { outletId } = answer;
+  if (outletId === undefined) {
+    const o = data.outlets;
+    const [first] = await tx
+      .select({ id: o.id })
+      .from(o)
+      .where(eq(o.tenantId, tenantId))
+      .orderBy(o.createdAt, o.id)
+      .limit(1);
+    outletId = first?.id;
+  }
+  const saved = await tx
+    .insert(consents)
+    .values({ tenantId, id, customerId, agreed: true, outletId })
+    .onConflictDoNothing()
+    .returning({ id: consents.id });
+  if (saved.length === 0) throw new AppError('CONFLICT');
+}
+
+/**
  * The number for a message that the server sends by itself, where nobody is signed in. Null unless
  * they have agreed and not stopped since. Never show it to anyone: people use `showCustomerPhone`.
  */

@@ -1,13 +1,20 @@
 import type { Reply, Report } from '@flicker/dock-follow-ups';
 import { z } from 'zod';
 
-/** What one message from Meta says, in our words. `numberId` is the restaurant's number there. */
+/** What one message from Meta says, in our words. */
 export interface Heard {
-  readonly reports: (Omit<Report, 'problem' | 'stopped'> & { numberId: string; code?: number })[];
-  readonly replies: (Reply & { numberId: string })[];
-  readonly stops: { numberId: string; phone: string }[];
-  /** Accounts about which something changed: a text was approved, a number closed. */
-  readonly changed: string[];
+  readonly reports: (Omit<Report, 'problem' | 'stopped'> & { readonly code?: number })[];
+  readonly replies: Incoming[];
+  /** Numbers of guests who switched our messages off in WhatsApp itself. */
+  readonly stops: string[];
+  /** Something about our account changed: a text was approved, the number was closed. */
+  readonly changed: boolean;
+}
+export interface Incoming extends Reply {
+  /** Which of our numbers it came to. After a change the old one is still heard. */
+  readonly numberId: string;
+  /** What the button that was tapped carries. */
+  readonly button?: string | undefined;
 }
 
 // Read one by one and with care: what we do not know is left out, and never stops the rest.
@@ -31,7 +38,11 @@ const status = z.object({
   id: providerId,
   status: z.enum(['delivered', 'read', 'failed']),
   timestamp: z.union([z.string(), z.number()]),
-  biz_opaque_callback_data: z.uuid().optional().catch(undefined),
+  biz_opaque_callback_data: z
+    .string()
+    .regex(/^[0-9a-f-]{36}:[0-9a-f-]{36}$/)
+    .optional()
+    .catch(undefined),
   errors: z
     .array(z.object({ code: z.number() }))
     .optional()
@@ -43,8 +54,9 @@ const incoming = z.object({
   timestamp: z.union([z.string(), z.number()]),
   type: z.string(),
   text: z.object({ body: text }).optional().catch(undefined),
-  button: z
-    .object({ text: text.optional(), payload: text.optional() })
+  button: z.object({ text: text.optional(), payload: text.optional() }).optional().catch(undefined),
+  interactive: z
+    .object({ button_reply: z.object({ id: text, title: text.optional().catch(undefined) }) })
     .optional()
     .catch(undefined),
   context: z.object({ id: providerId }).optional().catch(undefined),
@@ -74,14 +86,16 @@ const readAll = <T>(items: unknown[] | undefined, shape: z.ZodType<T>): T[] =>
     return parsed.success ? [parsed.data] : [];
   });
 
+/** Every number in it is ours: Meta signed it for our app, which has no others. */
 export function readMessage(body: unknown, now: Date): Heard {
-  const heard: Heard = { reports: [], replies: [], stops: [], changed: [] };
+  const heard = { reports: [], replies: [], stops: [], changed: false } as {
+    -readonly [K in keyof Heard]: Heard[K];
+  };
   const parsed = envelope.safeParse(body);
   if (!parsed.success) return heard;
-  const changed = new Set<string>();
-  for (const { id, changes } of parsed.data.entry) {
+  for (const { changes } of parsed.data.entry) {
     for (const change of changes) {
-      if (CHANGES.has(change.field)) changed.add(id);
+      if (CHANGES.has(change.field)) heard.changed = true;
       if (change.field !== 'messages' && change.field !== 'user_preferences') continue;
       const found = value.safeParse(change.value);
       if (!found.success) continue;
@@ -89,27 +103,29 @@ export function readMessage(body: unknown, now: Date): Heard {
       for (const one of readAll(found.data.statuses, status)) {
         const code = one.errors?.[0]?.code;
         heard.reports.push({
-          ...{ numberId, providerId: one.id, state: one.status, at: timeOf(one.timestamp, now) },
+          ...{ providerId: one.id, state: one.status, at: timeOf(one.timestamp, now) },
           messageId: one.biz_opaque_callback_data,
           ...(one.status === 'failed' && code !== undefined ? { code } : {}),
         });
       }
       for (const one of readAll(found.data.messages, incoming)) {
-        const isButton = one.type === 'button' && one.button !== undefined;
+        const phone = phoneOf(one.from);
+        // WhatsApp can leave the number out for somebody who goes by a name. Without it we know nobody.
+        if (phone === undefined) continue;
+        const tapped = one.button ?? one.interactive?.button_reply;
         heard.replies.push({
-          ...{ numberId, providerId: one.id, at: timeOf(one.timestamp, now) },
-          phone: phoneOf(one.from),
+          ...{ numberId, providerId: one.id, phone, at: timeOf(one.timestamp, now) },
           answers: one.context?.id,
-          kind: isButton ? 'button' : one.type === 'text' ? 'text' : 'other',
-          body: isButton ? (one.button?.payload ?? one.button?.text) : one.text?.body,
+          kind: tapped !== undefined ? 'button' : one.type === 'text' ? 'text' : 'other',
+          body: one.text?.body ?? one.button?.text ?? one.interactive?.button_reply.title,
+          button: one.button?.payload ?? one.interactive?.button_reply.id,
         });
       }
       for (const one of readAll(found.data.user_preferences, preference)) {
         const phone = phoneOf(one.wa_id);
-        if (phone !== undefined) heard.stops.push({ numberId, phone });
+        if (phone !== undefined) heard.stops.push(phone);
       }
     }
   }
-  heard.changed.push(...changed);
   return heard;
 }
