@@ -18,6 +18,25 @@ import {
 /** Far more than anybody corrects one bill. It only keeps a wrong link from going round for ever. */
 const MAX_CORRECTIONS = 100;
 
+/** The bills that this one corrects, the newest first. */
+export async function correctedBefore(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  billId: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  let at: string | null = billId;
+  while (at !== null && found.length < MAX_CORRECTIONS) {
+    const [row]: { corrects: string | null }[] = await tx
+      .select({ corrects: t.bills.correctsBillId })
+      .from(t.bills)
+      .where(and(eq(t.bills.tenantId, tenantId), eq(t.bills.id, at)));
+    at = row?.corrects ?? null;
+    if (at !== null) found.push(at);
+  }
+  return found;
+}
+
 /** In the order of `ids`. One that is not there is left out. */
 async function summaries(
   tx: Tx,
@@ -46,16 +65,7 @@ async function summaries(
     const bill = found.find((b) => b.row.id === id);
     if (bill === undefined) continue;
     const { row, voided, split } = bill;
-    const replaces: string[] = [];
-    let before = row.correctsBillId;
-    while (before !== null && replaces.length < MAX_CORRECTIONS) {
-      replaces.push(before);
-      const [older] = await tx
-        .select({ corrects: t.bills.correctsBillId })
-        .from(t.bills)
-        .where(and(eq(t.bills.tenantId, tenantId), eq(t.bills.id, before)));
-      before = older?.corrects ?? null;
-    }
+    const replaces = row.correctsBillId === null ? [] : await correctedBefore(tx, session, row.id);
     const payable = payablePaise(bill);
     all.push({
       billId: row.id,

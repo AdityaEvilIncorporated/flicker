@@ -1,5 +1,11 @@
 import { defineDock, toPage, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
-import { ordersCalls, printingCalls, recordId, type PrintingCalls } from '@flicker/schemas';
+import {
+  ordersCalls,
+  printingCalls,
+  recordId,
+  rewardsCalls,
+  type PrintingCalls,
+} from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -247,7 +253,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       (act, principal) =>
         issueBill(
           onDevice(act),
-          deps.callDock(c, 'orders', ordersCalls, act.tx),
+          {
+            orders: deps.callDock(c, 'orders', ordersCalls, act.tx),
+            rewards: deps.callDock(c, 'rewards', rewardsCalls, act.tx),
+          },
           input,
           details,
           approveBy(principal, act),

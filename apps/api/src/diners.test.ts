@@ -739,6 +739,8 @@ describe('every route', () => {
     // The one card whose code is held, without anything about whose it is (T-089).
     'GET /api/public/:code/docks/punch-card/cards/:card',
     'GET /api/public/:code/docks/qr/place',
+    // The points of the one guest whose code is held, without anything about who it is (T-121).
+    'GET /api/public/:code/docks/rewards/guests/:guest',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
     // Says only that something on the public menu changed: proved in live.test.ts.
