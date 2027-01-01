@@ -48,6 +48,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-043 | 2027-01-01 | There is no separate role for riders. Waiters and everybody at the counter can carry. A rider sees a name, number and address only for a run that is with them now (PR 159). | Build thread, after review |
 | D-044 | 2027-01-01 | Catering stays "coming soon" for real restaurants until the accountant has settled the GST rate for an event and the paper for an advance. | Coordinator |
 | D-045 | 2027-01-01 | Cash for something that is no bill (an account, prepaid credit, meal plans, catering) goes to the drawer through `recordCash` in Payments. Bar keeps its own list, which Shifts reads, because Bar also works without Payments. | Lead, after review |
+| D-046 | 2027-01-01 | The public site of `v1.2.0` goes out even if Billing is not "Live" in the real price list. What the site says and what sign-up offers differ on the live version already, and the sites should follow the server at once. | Coordinator |
 
 ## Waiting for the owner
 
