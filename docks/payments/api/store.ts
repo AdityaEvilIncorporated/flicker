@@ -104,13 +104,24 @@ export async function moneyOf(tx: Tx, { tenantId }: TenantSession, groupId: stri
     .from(t.returns)
     .where(and(eq(t.returns.tenantId, tenantId), eq(t.returns.groupId, groupId)))
     .orderBy(asc(t.returns.returnedAt), asc(t.returns.createdAt));
+  const onAccount = await tx
+    .select({ amountPaise: t.accounts.amountPaise })
+    .from(t.accounts)
+    .where(and(eq(t.accounts.tenantId, tenantId), eq(t.accounts.groupId, groupId)));
   const payments: Payment[] = rows.map((r) => ({ ...r.payment, reversal: r.reversal }));
   const sum = (all: readonly { amountPaise: number }[]) =>
     all.reduce((total, one) => total + one.amountPaise, 0);
+  const moneyPaise = sum(payments.filter((p) => p.reversal === null)) - sum(returns);
+  const accountPaise = sum(onAccount);
   return {
     payments,
     returns,
-    paidPaise: sum(payments.filter((p) => p.reversal === null)) - sum(returns),
+    /** What guests really gave, less what went back. */
+    moneyPaise,
+    /** What a customer pays later. */
+    accountPaise,
+    /** Both together: this much of the bill is settled. */
+    paidPaise: moneyPaise + accountPaise,
   };
 }
 export type Money = Awaited<ReturnType<typeof moneyOf>>;
@@ -119,6 +130,12 @@ export const owedOn = (bill: BillSummary | undefined): number =>
   bill === undefined ? 0 : bill.payablePaise - (bill.isVoid ? 0 : bill.refundedPaise);
 export const duePaise = (bill: BillSummary | undefined, { paidPaise }: Money): number =>
   Math.max(0, owedOn(bill) - paidPaise);
+/**
+ * What goes back to the guest. When a bill becomes less, what is on an account is lowered first: nobody
+ * gets cash for what they have not paid.
+ */
+export const overPaise = (bill: BillSummary | undefined, money: Money): number =>
+  Math.max(0, Math.min(money.paidPaise - owedOn(bill) - money.accountPaise, money.moneyPaise));
 
 /** What Orders was told about a bill: how much of each order is paid, and the marks that say so. */
 type Settled = Pick<typeof t.bills.$inferSelect, 'settled' | 'marks'>;
@@ -179,7 +196,10 @@ export async function refresh(work: Work, group: Group): Promise<Money> {
         work,
         bill,
         told,
-        money.payments.filter((p) => p.reversal === null).map((p) => p.method),
+        // On an account is none of the ways to pay.
+        money.accountPaise > 0
+          ? []
+          : money.payments.filter((p) => p.reversal === null).map((p) => p.method),
       )
     : bill.isVoid
       ? told
@@ -221,7 +241,7 @@ export async function bringTogether(work: Work, billId: string, group: Group): P
   if (billId === group.id) return;
   const { tenantId } = work.session;
   await lockGroup(work, billId);
-  for (const table of [t.payments, t.returns]) {
+  for (const table of [t.payments, t.returns, t.accounts]) {
     await work.tx
       .update(table)
       .set({ groupId: group.id })
@@ -278,7 +298,8 @@ export async function viewOf(tx: Tx, session: TenantSession, { bill }: Group, mo
     owedPaise: owed,
     paidPaise: money.paidPaise,
     duePaise: duePaise(bill, money),
-    overPaise: Math.max(0, money.paidPaise - owed),
+    accountPaise: money.accountPaise,
+    overPaise: overPaise(bill, money),
     shares: bill?.shares.map((s) => s.payablePaise) ?? [],
     payments: money.payments.map(toPaymentView),
     returns: money.returns.map((r) => ({
