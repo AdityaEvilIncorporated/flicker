@@ -1,8 +1,15 @@
-import { answerCalls } from '@flicker/dock-sdk';
-import { billingCalls, paymentsCalls } from '@flicker/schemas';
+import { answerCalls, type AnswerContext } from '@flicker/dock-sdk';
+import { billingCalls, ordersCalls, paymentsCalls } from '@flicker/schemas';
+import { putOnAccount, readAccount, takeOffAccount } from './account';
 import { listCash, listUnpaid } from './cash';
-import { groupOf, moneyOf, owedOn, Refused } from './store';
+import { groupOf, moneyOf, owedOn, Refused, type Work } from './store';
 import { sumDays, sumMoves } from './sums';
+
+const workOf = ({ tx, session, callDock }: AnswerContext, changeId: string): Work => ({
+  ...{ tx, session, changeId },
+  billing: callDock('billing', billingCalls),
+  orders: callDock('orders', ordersCalls),
+});
 
 /** What other docks may ask. */
 export const paymentsOffer = answerCalls(paymentsCalls)({
@@ -28,6 +35,23 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
         },
       };
     },
+  },
+  readAccount: {
+    staff: 'payments.collect',
+    async answer({ tx, session, callDock }, { billId }) {
+      const billing = callDock('billing', billingCalls);
+      const { id, bill } = await groupOf({ billing }, billId);
+      if (bill === undefined) return { ok: false, refusal: { reason: 'not_found' } };
+      return { ok: true, value: await readAccount({ tx, session }, { id, bill }) };
+    },
+  },
+  putOnAccount: {
+    staff: 'payments.record',
+    answer: (context, input) => putOnAccount(workOf(context, input.changeId), new Date(), input),
+  },
+  takeOffAccount: {
+    staff: 'payments.record',
+    answer: (context, input) => takeOffAccount(workOf(context, input.changeId), new Date(), input),
   },
   sumMoves: {
     staff: 'payments.record',

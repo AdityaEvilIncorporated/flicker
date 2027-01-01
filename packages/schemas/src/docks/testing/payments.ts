@@ -18,6 +18,9 @@ export function fakePayments() {
   let count = 0;
   const fake = makeFake(paymentsCalls, {
     readPaid: () => no('not_found'),
+    readAccount: () => no('not_found'),
+    putOnAccount: () => no('not_found'),
+    takeOffAccount: () => no('not_found'),
     sumMoves: () => yes({ rows: structuredClone(sums) }),
     sumDays: ({ fromDay, toDay }) =>
       yes({ rows: structuredClone(days.filter((d) => d.day >= fromDay && d.day <= toDay)) }),
