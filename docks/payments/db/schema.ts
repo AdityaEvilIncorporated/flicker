@@ -98,6 +98,7 @@ export const otherCash = pgTable('dk_payments_other_cash', {
   deviceId: uuid('device_id'),
   at: time('at').notNull(),
   createdAt: createdAt(),
+  undoesId: uuid('undoes_id'),
 });
 
 export const settings = pgTable('dk_payments_settings', {

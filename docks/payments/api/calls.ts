@@ -2,7 +2,7 @@ import { answerCalls, type AnswerContext } from '@flicker/dock-sdk';
 import { billingCalls, ordersCalls, paymentsCalls } from '@flicker/schemas';
 import * as t from '../db/schema';
 import { putOnAccount, readAccount, takeOffAccount } from './account';
-import { listCash, listUnpaid } from './cash';
+import { hasOtherCash, listCash, listUnpaid } from './cash';
 import { groupOf, moneyOf, owedOn, Refused, type Work } from './store';
 import { sumDays, sumMoves } from './sums';
 
@@ -61,13 +61,17 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
   },
   recordCash: {
     staff: 'payments.record',
-    async answer({ tx, session, caller }, { changeId, amountPaise, way }) {
+    async answer({ tx, session, caller }, { changeId, amountPaise, way, undoes }) {
+      if (undoes !== undefined && !(await hasOtherCash(tx, session, undoes))) {
+        return { ok: true, value: {} };
+      }
       const person = caller.kind === 'staff' ? caller.principal : undefined;
       await tx.insert(t.otherCash).values({
         ...{ tenantId: session.tenantId, id: changeId, at: new Date() },
         amountPaise: way === 'in' ? amountPaise : -amountPaise,
         staffId: person?.kind === 'staff' ? person.staffId : null,
         deviceId: person?.kind === 'staff' ? person.device.id : null,
+        undoesId: undoes ?? null,
       });
       return { ok: true, value: {} };
     },
