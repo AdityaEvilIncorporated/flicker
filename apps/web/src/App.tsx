@@ -119,6 +119,7 @@ function SignedIn({ hash }: { hash: string }) {
           uis={dockUis}
           person={session.person}
           switches={session.switches}
+          outlets={session.outlets}
           orderingOff={session.orderingOff}
           kitchenScreen={session.kitchenScreen}
           hash={hash}

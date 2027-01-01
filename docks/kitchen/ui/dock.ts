@@ -21,6 +21,7 @@ export default defineDockUi({
     },
     {
       path: 'stations',
+      allOutlets: true,
       title: 'Kitchen stations',
       group: 'setup',
       roles: ['owner', 'manager'],

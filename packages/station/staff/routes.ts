@@ -113,7 +113,19 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         )
         .orderBy(asc(data.staff.name), asc(data.staff.id)),
     );
-    return c.json({ staff: rows.map(view) });
+    // Where somebody can be said to work. Nothing to say with one outlet, or for a manager of one.
+    const o = data.outlets;
+    const outlets =
+      own !== null
+        ? []
+        : await dataDb.withTenant({ tenantId }, (tx) =>
+            tx
+              .select({ id: o.id, name: o.name })
+              .from(o)
+              .where(and(eq(o.tenantId, tenantId), isNull(o.closedAt)))
+              .orderBy(asc(o.createdAt), asc(o.id)),
+          );
+    return c.json({ staff: rows.map(view), ...(outlets.length > 1 ? { outlets } : {}) });
   });
 
   app.post('/api/staff', access.requireStaff('staff.manage', { preparing: true }), async (c) => {

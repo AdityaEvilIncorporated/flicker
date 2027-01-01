@@ -18,14 +18,19 @@ export function DockPage({
   rest,
   switches,
   role,
+  closed = false,
 }: {
   entry: Entry;
   rest: string;
   switches: readonly DockSwitch[];
   role: Role;
+  /** It shows an outlet that is closed: everything stays readable, and nothing is added. */
+  closed?: boolean;
 }) {
   const Screen = lazyOnce<ScreenProps>(entry.screen.load);
-  const notice = dockNotice(entry.dock, switches, role);
+  const notice = closed
+    ? 'This outlet is closed. You can still look at its past records.'
+    : dockNotice(entry.dock, switches, role);
   const { shape } = entry.screen;
 
   return (
@@ -44,8 +49,8 @@ export function DockPage({
           <Suspense fallback={<Loading />}>
             <DockLiveScope dockId={entry.dock.dockId}>
               <Screen
-                canChange={entry.dock.state === 'on'}
-                canFinish={canFinish(entry.dock)}
+                canChange={entry.dock.state === 'on' && !closed}
+                canFinish={canFinish(entry.dock) && !closed}
                 rest={rest}
               />
             </DockLiveScope>

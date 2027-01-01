@@ -18,6 +18,7 @@ import {
 } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
+import { tellScreens } from '@flicker/station/live';
 import { getPrincipal, requirePermission, type Principal } from '@flicker/station/staff';
 import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -160,6 +161,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
           throw new Refused({ reason: 'too_many', most: MAX_OUTLETS });
         await tx.insert(o).values({ tenantId, ...body });
         await recordActivity(tx, principal, { action: 'outlets.added', recordId: body.id });
+        tellScreens({ tenantId }, outletsManifest, body.id);
         return { outlets: await listOutlets(tx, tenantId) };
       }),
     );
@@ -183,8 +185,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
           .where(isOutlet(tenantId, outletId));
         await recordActivity(tx, principal, {
           ...{ action: 'outlets.renamed', recordId: outletId },
-          details: { was: was.name, now: body.name },
         });
+        tellScreens({ tenantId }, outletsManifest, outletId);
         return { outlets: await listOutlets(tx, tenantId) };
       }),
     );
@@ -237,6 +239,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
             .where(isOutlet(tenantId, outletId));
           if (log !== undefined)
             await recordActivity(tx, principal, { action: log, recordId: outletId });
+          tellScreens({ tenantId }, outletsManifest, outletId);
           return { outlets: await listOutlets(tx, tenantId), closed: true };
         });
       const { outlets, closed } = await close(new Date(), 'outlets.closed');
@@ -264,6 +267,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
           .set({ closedAt: null, updatedAt: sql`now()` })
           .where(isOutlet(tenantId, outletId));
         await recordActivity(tx, principal, { action: 'outlets.reopened', recordId: outletId });
+        tellScreens({ tenantId }, outletsManifest, outletId);
         return { outlets: await listOutlets(tx, tenantId) };
       }),
     );

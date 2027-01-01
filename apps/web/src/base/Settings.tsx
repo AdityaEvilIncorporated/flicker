@@ -33,12 +33,14 @@ export default function Settings(props: SettingsProps) {
   const owner = role === 'owner';
   // Signed in by email on their own browser, not by PIN on a shared device.
   const away = staffId === undefined;
+  // One set of features serves all outlets.
+  const features = person.permissions.includes('docks.manage');
 
   if (page === 'staff' && manages(role)) return <StaffRoles person={person} />;
   if (page === 'devices' && manages(role)) return <Devices away={away} onChanged={onChanged} />;
   if (page === 'add-device' && owner && away) return <AddDevice />;
   if (page === 'device-setup' && away) return <DeviceSetup onDone={onChanged} />;
-  if (page === 'features' && manages(role)) {
+  if (page === 'features' && features) {
     return <Features switches={switches} onChanged={onChanged} />;
   }
   if (page === 'plan' && owner && away) return rest ? <PayPages rest={rest} /> : <PlanPage />;
@@ -61,7 +63,7 @@ export default function Settings(props: SettingsProps) {
           <>
             <LinkRow href="#/settings/staff" title="Staff and roles" />
             <LinkRow href="#/settings/devices" title="Devices" />
-            <LinkRow href="#/settings/features" title="Features" />
+            {features && <LinkRow href="#/settings/features" title="Features" />}
           </>
         )}
         {away && (

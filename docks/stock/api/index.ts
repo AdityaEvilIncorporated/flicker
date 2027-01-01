@@ -181,6 +181,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   // A cook counts and says what was thrown away, and sees no price.
   const mayCount = requirePermission('stock.count');
   const mayManage = requirePermission('stock.manage');
+  const mayList = requirePermission('stock.list');
 
   /** One change in one transaction. What was refused is answered with the reason. */
   async function change(c: Ctx, work: (act: Act) => Promise<object>): Promise<Response> {
@@ -213,16 +214,16 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const [id, page] = [param(c, 'id'), query(c, pageInput)];
     return read(c, (place) => readItem(place, id, page, now()));
   });
-  app.post('/items', mayManage, async (c) => {
+  app.post('/items', mayList, async (c) => {
     const input = await readJson(c, itemInput);
     return change(c, (act) => addItem(act, input));
   });
-  app.post('/items/:id', mayManage, async (c) => {
+  app.post('/items/:id', mayList, async (c) => {
     const id = param(c, 'id');
     const input = await readJson(c, itemChange);
     return change(c, (act) => changeItem(act, id, input));
   });
-  app.post('/items/:id/archive', mayManage, async (c) => {
+  app.post('/items/:id/archive', mayList, async (c) => {
     const id = param(c, 'id');
     return change(c, (act) => archiveItem(act, id));
   });
@@ -260,10 +261,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return change(c, (act) => takeBack(act, id, reason));
   });
 
-  app.get('/recipes', mayManage, (c) =>
+  app.get('/recipes', mayList, (c) =>
     read(c, (place) => listRecipes(place, deps.callDock(c, 'menu', menuCalls, place.tx))),
   );
-  app.post('/recipes/:id', mayManage, async (c) => {
+  app.post('/recipes/:id', mayList, async (c) => {
     const id = param(c, 'id');
     const { parts } = await readJson(c, recipeInput);
     return change(c, (act) =>
@@ -274,7 +275,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   /** Turns the person's own file into rows of text. It saves nothing and keeps nothing. */
   app.post(
     '/file/read',
-    asRead(mayManage, async (c) => {
+    asRead(mayList, async (c) => {
       const sent = c.get('rawBody') ?? new Uint8Array(await c.req.arrayBuffer());
       if (sent.byteLength > MAX_FILE_BYTES) throw new AppError('PAYLOAD_TOO_LARGE');
       try {
@@ -285,7 +286,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       }
     }),
   );
-  app.post('/file', mayManage, async (c) => {
+  app.post('/file', mayList, async (c) => {
     const { items } = await readJson(c, fileInput, FILE_BYTES);
     return change(c, (act) => addItems(act, items));
   });

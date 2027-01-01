@@ -23,6 +23,7 @@ export default defineDockUi({
     },
     {
       path: 'recipes',
+      allOutlets: true,
       title: 'Recipes',
       group: 'setup',
       hint: 'What a dish uses',

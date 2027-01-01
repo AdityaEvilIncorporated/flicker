@@ -52,6 +52,7 @@ test('a manager of one outlet has the rights of a manager, except over what all 
     'customers.delete',
     'docks.manage',
     'menu.manage',
+    'stock.list',
   ]);
   expect([...one].filter((right) => !all.has(right))).toEqual([]);
   expect(roleAt({ role: 'manager', outletId: 'x' })).toBe('outlet_manager');

@@ -9,6 +9,7 @@ export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] 
 // number. Also reservations and pre-orders, which are lists of customers. customers.phone: see a
 // number, and correct a name or number. waitlist.keep: only who waits at the door now.
 // stock.count: count what is in the store room and say what was thrown away, without prices.
+// stock.list: which things are in stock and what each dish uses, for all outlets.
 // outlets.prices: what an outlet asks for a dish, and which it leaves out. outlets.manage: add, rename
 // and close outlets.
 // orders.past: finished orders, which together are the day's sales.
@@ -53,6 +54,7 @@ const MANAGER = [
   ...APPROVABLE,
   'menu.manage',
   'stock.manage',
+  'stock.list',
   'tables.manage',
   'staff.manage',
   'devices.manage',
@@ -68,6 +70,7 @@ export type Permission = (typeof OWNER)[number];
 /** One menu, one list of customers and one set of features serve all outlets. */
 const ALL_OUTLETS: ReadonlySet<Permission> = new Set([
   'menu.manage',
+  'stock.list',
   'docks.manage',
   'customers.delete',
 ]);

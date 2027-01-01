@@ -120,16 +120,22 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     const { tenantId } = actor;
     const rows = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
-        .select({ device: d, lastUsedAt: max(s.lastSeenAt) })
+        .select({ device: d, outlet: data.outlets.name, lastUsedAt: max(s.lastSeenAt) })
         .from(d)
+        .leftJoin(
+          data.outlets,
+          and(eq(data.outlets.tenantId, d.tenantId), eq(data.outlets.id, d.outletId)),
+        )
         .leftJoin(s, and(eq(s.tenantId, d.tenantId), eq(s.deviceId, d.id)))
         .where(and(eq(d.tenantId, tenantId), within(actor)))
-        .groupBy(d.tenantId, d.id)
+        .groupBy(d.tenantId, d.id, data.outlets.name)
         .orderBy(asc(d.createdAt), asc(d.id)),
     );
+    const several = new Set(rows.map(({ device }) => device.outletId)).size > 1;
     return c.json({
-      devices: rows.map(({ device, lastUsedAt }) => ({
+      devices: rows.map(({ device, outlet, lastUsedAt }) => ({
         ...deviceView(device),
+        ...(several && outlet !== null ? { outletName: outlet } : {}),
         lastUsedAt: lastUsedAt?.toISOString() ?? null,
         removedAt: device.revokedAt?.toISOString() ?? null,
       })),

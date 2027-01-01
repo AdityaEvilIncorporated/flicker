@@ -35,8 +35,18 @@ export interface Person {
   /** Missing for an owner signed in by email on their own browser, which never locks. */
   readonly staffId?: string;
   readonly permissions: readonly string[];
+  /** A manager who belongs to one outlet, which is that of this device. */
+  readonly outletId?: string;
   /** An owner who sets up a restaurant whose request still waits. They stay the same person after. */
   readonly preparing?: true;
+}
+
+/** One that an owner on their own browser can look at. */
+export interface Outlet {
+  readonly id: string;
+  readonly name: string;
+  /** What it had stays readable. */
+  readonly closed: boolean;
 }
 
 export type Session =
@@ -53,6 +63,8 @@ export type Session =
       readonly kind: 'ready';
       readonly person: Person;
       readonly switches: readonly DockSwitch[];
+      /** Only when there are several and nobody's device says which. */
+      readonly outlets?: readonly Outlet[];
       /** Our team has turned off ordering from diners' phones. */
       readonly orderingOff: boolean;
       readonly idleMinutes: number;
@@ -66,8 +78,9 @@ type Who = { restaurantId: string; permissions?: readonly string[] } & (
       staff: { id: string; name: string; role: Role };
       idleLockMinutes: number;
       kitchenScreen?: boolean;
+      outletId?: string;
     }
-  | { kind: 'owner' }
+  | { kind: 'owner'; outlets?: readonly Outlet[] }
 );
 
 /** Kept on the device, to open the app for a PIN given without the internet. */
@@ -269,6 +282,7 @@ async function load(background: boolean, open: boolean): Promise<Session> {
             staffId: who.staff.id,
             id: `${who.restaurantId}/${who.staff.id}`,
             permissions,
+            ...(who.outletId === undefined ? {} : { outletId: who.outletId }),
           }
         : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner`, permissions };
     const { switches, orderingOff } = await loadSwitches(background);
@@ -285,7 +299,11 @@ async function load(background: boolean, open: boolean): Promise<Session> {
       };
       void offline.saveCopy('session', saved).catch(() => undefined);
     }
-    return { kind: 'ready', person, switches, orderingOff, idleMinutes, kitchenScreen };
+    const outlets = who.kind === 'owner' ? who.outlets : undefined;
+    return {
+      ...{ kind: 'ready', person, switches, orderingOff, idleMinutes, kitchenScreen },
+      ...(outlets === undefined ? {} : { outlets }),
+    };
   } catch (error) {
     if (isCode(error, 'PIN_REQUIRED')) {
       if (overtaken()) return again();
@@ -447,7 +465,10 @@ export function useSession() {
         liveFeed.emitReload();
       },
       onChange: (notices) => {
-        if (notices.some((n) => n.kind === 'switches')) void reload(true);
+        // An outlet was added, renamed or closed: the list to choose from is another.
+        if (notices.some((n) => n.kind === 'switches' || n.dockId === 'outlets')) {
+          void reload(true);
+        }
         liveFeed.emitChange(notices);
       },
       onSignedOut: confirm,

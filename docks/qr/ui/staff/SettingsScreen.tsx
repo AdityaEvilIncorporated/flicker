@@ -32,11 +32,12 @@ export default function SettingsScreen({ canChange, rest }: ScreenProps) {
   const service = useServer<Service>(`${QR_PATH}/service`, { live: true });
   const me = useMe();
   const online = useOnline();
+  const { can } = useSignedIn();
   if (!service.data || !me.loaded) {
     return <Waiting what="the settings" error={service.error} reload={() => service.reload()} />;
   }
   const mayChange = canChange && online;
-  if (me.manage) {
+  if (me.manage && can('docks.manage')) {
     return (
       <Managed
         service={service.data}
@@ -47,7 +48,7 @@ export default function SettingsScreen({ canChange, rest }: ScreenProps) {
       />
     );
   }
-  // The counter: pause, and the waiting time. The server lets no one else choose the rest.
+  // The counter, or a manager of one outlet: pause, and the waiting time. The server lets no one else choose the rest.
   return (
     <div className="column flex flex-col gap-3">
       <Header title="QR ordering" />
