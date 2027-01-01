@@ -28,6 +28,7 @@ export function fakeBilling() {
         deviceId: '00000000-0000-4000-8000-000000000001',
         outletId: null,
         orderIds: [],
+        orders: [],
         shares: [],
         payablePaise: totalPaise,
         refundedPaise: 0,

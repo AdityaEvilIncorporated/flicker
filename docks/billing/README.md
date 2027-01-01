@@ -1,7 +1,7 @@
 # Billing and GST (`billing`)
 
 Dock number 3. Table prefix `dk_billing_`. Bills, their numbers, tax rules, voids, refunds, splits and
-the service charge. Taking payments (D04) is built later.
+the service charge. Payments takes the money: the bill page has the place `billing.pay` for it.
 
 Works alone: staff type the items. With Orders, the lines, prices and taxes come from the order. When it
 is off, no bill can be made or changed, and old bills stay readable.

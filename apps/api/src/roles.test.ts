@@ -5,6 +5,7 @@ import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
+import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
 import { mountDocks } from '@flicker/dock-sdk';
@@ -20,7 +21,16 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 vi.setConfig({ testTimeout: 60_000 });
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
-const docks = [menuDock, ordersDock, billingDock, tablesDock, kitchenDock, printingDock, qrDock];
+const docks = [
+  menuDock,
+  ordersDock,
+  billingDock,
+  tablesDock,
+  kitchenDock,
+  printingDock,
+  qrDock,
+  paymentsDock,
+];
 let world: ReturnType<typeof createTestRestaurants>;
 
 beforeAll(() => {
@@ -100,6 +110,8 @@ const WAITER = [
   'GET billing/tax',
   'GET orders/orders',
   'GET orders/orders/:id',
+  'GET payments/bills/:id',
+  'GET payments/settings',
   'GET qr/calls',
   'GET qr/orders',
   'GET qr/orders/:orderId',
@@ -121,6 +133,8 @@ const WAITER = [
   'POST orders/orders/:id/place',
   'POST orders/orders/paid',
   'POST orders/tokens/mine',
+  'POST payments/payments',
+  'POST payments/payments/:id/reverse',
   'POST qr/calls/:callId/done',
   'POST qr/calls/:callId/take',
   'POST qr/orders/:orderId/accept',

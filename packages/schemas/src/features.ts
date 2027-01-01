@@ -13,7 +13,7 @@ export const FEATURES: readonly Feature[] = [
   { number: 1, dockId: 'menu', name: 'Menu' },
   { number: 2, dockId: 'orders', name: 'Orders' },
   { number: 3, dockId: 'billing', name: 'Billing and GST' },
-  { number: 4, dockId: 'payments', name: 'Payments' },
+  { number: 4, dockId: 'payments', name: 'Payments', needs: ['billing'] },
   { number: 5, dockId: 'tables', name: 'Tables' },
   { number: 6, dockId: 'kitchen', name: 'Kitchen' },
   { number: 7, dockId: 'printing', name: 'Printing' },
