@@ -1,5 +1,5 @@
 import { answerCalls, type AnswerContext } from '@flicker/dock-sdk';
-import { billingCalls, ordersCalls, paymentsCalls } from '@flicker/schemas';
+import { billingCalls, ordersCalls, paymentsCalls, qrCalls } from '@flicker/schemas';
 import * as t from '../db/schema';
 import { putOnAccount, readAccount, takeOffAccount } from './account';
 import { listCash, listUnpaid, undoOtherCash } from './cash';
@@ -10,6 +10,7 @@ const workOf = ({ tx, session, callDock }: AnswerContext, changeId: string): Wor
   ...{ tx, session, changeId },
   billing: callDock('billing', billingCalls),
   orders: callDock('orders', ordersCalls),
+  qr: callDock('qr', qrCalls),
 });
 
 /** What other docks may ask. */

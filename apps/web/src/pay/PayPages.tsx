@@ -1,22 +1,30 @@
 import { callServer, ServerError } from '@flicker/dock-sdk/ui';
-import { Button, cx, Empty, ErrorState, Field } from '@flicker/ui';
+import { Button, Empty, ErrorState, Field } from '@flicker/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { rupees } from '../rupees';
 import { errorText } from '../base/errors';
 import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import { dayText } from '../setup/data';
-import { cardText, forText, PAY_HASH, reasonText, stateText, usePay, type Pay } from './data';
+import {
+  autopayWays,
+  cardText,
+  forText,
+  PAY_HASH,
+  reasonText,
+  stateText,
+  usePay,
+  type Pay,
+} from './data';
 import { START_KEY, type Start } from './start';
 
 const PLAN_HASH = '#/settings/plan';
-type Way = 'card' | 'upi' | 'once';
 
 /** `#/settings/plan/...`: how to pay, approving autopay, what became of a payment, and receipts. */
 export function PayPages({ rest }: { rest: string }) {
   const [page, id = '', left] = rest.split('/');
   if (page === 'check') return <Check key={id} id={id} left={left === 'left'} />;
   if (page === 'receipt') return <Receipt id={id} />;
-  return <Paying way={id === 'card' || id === 'upi' ? id : undefined} />;
+  return <Paying way={id === 'card' || id === 'upi' || id === 'autopay' ? id : undefined} />;
 }
 
 /** The data of the page, or what stands there instead. */
@@ -56,92 +64,92 @@ function Lines({ rows }: { rows: readonly (readonly [name: string, value: ReactN
   );
 }
 
-function Paying({ way }: { way: 'card' | 'upi' | undefined }) {
+function Paying({ way }: { way: 'card' | 'upi' | 'autopay' | undefined }) {
   return (
-    <Loaded
-      title={way === undefined ? 'How to pay' : `Autopay by ${way === 'card' ? 'card' : 'UPI'}`}
-      back={way === undefined ? PLAN_HASH : PAY_HASH}
-    >
-      {(pay, reload) =>
-        pay.charging ? (
-          <Empty title="A payment is being checked">
-            Your autopay is being charged now. We will email you. Please do not pay again.
-          </Empty>
-        ) : way !== undefined && pay.ways[way] ? (
-          <Approve pay={pay} way={way} reload={reload} />
-        ) : (
-          <HowToPay pay={pay} reload={reload} />
-        )
-      }
+    <Loaded title={way === undefined ? 'Pay' : 'Autopay'} back={PLAN_HASH}>
+      {(pay, reload) => {
+        if (pay.charging) {
+          return (
+            <Empty title="A payment is being checked">
+              Your autopay is being charged now. We will email you. Please do not pay again.
+            </Empty>
+          );
+        }
+        if (way === undefined && pay.ways.once && pay.now !== null) {
+          return <PayOnce pay={pay} now={pay.now} reload={reload} />;
+        }
+        const possible = autopayWays(pay);
+        const [only, other] = possible;
+        const picked = possible.find((w) => w === way) ?? (other === undefined ? only : undefined);
+        if (picked !== undefined) return <Approve pay={pay} way={picked} reload={reload} />;
+        return only !== undefined ? <PickAutopay /> : <NothingToPay then={pay.then} />;
+      }}
     </Loaded>
+  );
+}
+
+function NothingToPay({ then }: Pick<Pay, 'then'>) {
+  return (
+    <Empty title="Nothing to pay now">
+      {then ? `The next payment is ${thenText(then)}.` : 'We will tell you when there is.'}
+    </Empty>
   );
 }
 
 const thenText = (then: Pay['then']) =>
   then === null ? undefined : `${rupees(then.paise)} on ${dayText(then.on)}`;
 
-function HowToPay({ pay, reload }: { pay: Pay; reload: () => void }) {
-  const { ways, now, then } = pay;
-  const choices = (
-    [
-      ['card', 'Autopay by card', 'Taken by itself each month. We email you before.'],
-      ['upi', 'Autopay by UPI', 'Taken by itself each month. We email you before.'],
-      ['once', 'Pay each month yourself', 'By UPI, card or net banking. We remind you.'],
-    ] as const
-  ).filter(([way]) => ways[way] && (way !== 'once' || now !== null));
-  const [picked, setPicked] = useState<Way>();
-  const way = picked ?? choices[0]?.[0];
+/** This payment alone. It needs no autopay, and the next one is paid the same way. */
+function PayOnce({
+  pay,
+  now,
+  reload,
+}: {
+  pay: Pay;
+  now: NonNullable<Pay['now']>;
+  reload: () => void;
+}) {
   const { busy, error, begin } = useStart(reload);
-  if (way === undefined) {
-    return (
-      <Empty title="Nothing to pay now">
-        {then ? `The next payment is ${thenText(then)}.` : 'We will tell you when there is.'}
-      </Empty>
-    );
-  }
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (way !== 'once') window.location.hash = `${PAY_HASH}/${way}`;
-        else void begin('once', { paise: now?.paise });
+        void begin('once', { paise: now.paise });
       }}
     >
-      <fieldset className={LIST}>
-        <legend className="sr-only">How to pay</legend>
-        {choices.map(([value, name, note]) => (
-          <label
-            key={value}
-            className={cx(
-              'flex min-h-16 cursor-pointer items-center gap-3 px-4 py-3',
-              value === way && 'bg-surface-container',
-            )}
-          >
-            <input
-              type="radio"
-              name="way"
-              className="size-5 shrink-0 accent-primary"
-              checked={value === way}
-              onChange={() => setPicked(value)}
-              aria-label={name}
-              aria-describedby={`way-${value}`}
-            />
-            <span>
-              <span className="block text-title">{name}</span>
-              <span id={`way-${value}`} className="block text-on-surface-variant">
-                {note}
-              </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
       <Today pay={pay} />
+      <p className="text-on-surface-variant">
+        {pay.autopay === null
+          ? 'Only this payment is taken. We email you when the next one is due.'
+          : 'Autopay will not take this payment a second time.'}
+      </p>
       <Failure>{error}</Failure>
       <Button type="submit" block busy={busy}>
-        {way === 'once' ? `Pay ${rupees(now?.paise ?? 0)}` : 'Continue'}
+        Pay {rupees(now.paise)}
       </Button>
+      {pay.autopay === null && autopayWays(pay).length > 0 && (
+        <Button
+          look="quiet"
+          block
+          onClick={() => void (window.location.hash = `${PAY_HASH}/autopay`)}
+        >
+          Turn on autopay instead
+        </Button>
+      )}
     </form>
+  );
+}
+
+function PickAutopay() {
+  return (
+    <>
+      <p>Taken by itself each month. We email you before.</p>
+      <ul aria-label="Pay with" className={LIST}>
+        <LinkRow href={`${PAY_HASH}/card`} title="Card" />
+        <LinkRow href={`${PAY_HASH}/upi`} title="UPI" />
+      </ul>
+    </>
   );
 }
 
@@ -150,6 +158,9 @@ function Today({ pay: { now, then } }: { pay: Pay }) {
     <Lines
       rows={[
         ['Today', now === null ? 'Nothing' : rupees(now.paise)],
+        ...(now !== null && now.period !== null
+          ? [['For', `${dayText(now.period.from)} to ${dayText(now.period.to)}`] as const]
+          : []),
         ...(now !== null && now.setupPaise > 0
           ? [['Of this, setup once', rupees(now.setupPaise)] as const]
           : []),

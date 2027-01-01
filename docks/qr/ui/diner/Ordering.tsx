@@ -1,3 +1,4 @@
+import { DinerSlot } from '@flicker/dock-sdk/ui';
 import {
   Button,
   cx,
@@ -268,6 +269,15 @@ export function Ordering({
           </span>
           <span className="text-label-lg">See</span>
         </button>
+      )}
+
+      {/* Another dock has the bill. Here is only the place for it. */}
+      {state.data.paying && page !== 'code' && (
+        <DinerSlot
+          name="table.pay"
+          context={{ visitId, view: page === 'orders' ? 'whole' : 'short' }}
+          onPick={() => go('orders')}
+        />
       )}
 
       {page === 'menu' && (

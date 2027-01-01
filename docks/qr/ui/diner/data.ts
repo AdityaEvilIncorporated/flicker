@@ -100,6 +100,8 @@ export interface DinerState {
   readonly orders: readonly Order[];
   readonly service: Service;
   readonly calls: readonly Call[];
+  /** Their bill can be looked at here. Missing from a server of before that. */
+  readonly paying?: boolean;
 }
 
 /** Sent and not yet on the table. */

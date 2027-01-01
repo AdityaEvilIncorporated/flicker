@@ -1320,7 +1320,11 @@ export function createPayDesk(options: PayDeskOptions) {
       if (from !== undefined) {
         const tries = await triesFor(tx, tenantId, from);
         const then = next ? tryOn(from, tries) : null;
-        const active = approval?.status === 'active';
+        // Money that went back is not taken again by itself (`announce`), so the owner pays it.
+        const returned = orders.some(
+          (o) => o.kind === 'monthly' && o.status === 'paid' && o.periodFrom === from,
+        );
+        const active = approval?.status === 'active' && !returned;
         const day = then && (then.day > today() ? then.day : today());
         plannedFor = active && next && day !== null ? { paise: next.paise, on: day } : null;
         const [last] = tries;

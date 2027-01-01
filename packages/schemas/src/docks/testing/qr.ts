@@ -20,7 +20,13 @@ export function fakeQr() {
   const questions = new Map<string, GuestQuestion[]>();
   /** Confirmed at the table, the newest first. */
   const confirmed: ChangeEntry[] = [];
+  /** What the phone that asks next belongs to, and the phones that show each order. */
+  const table = { placeName: 'Table 1', orderIds: [] as string[] };
+  const phones = new Map<string, string[]>();
   const fake = makeFake(qrCalls, {
+    readTable: () => yes(structuredClone(table)),
+    listPhones: ({ orderIds }) =>
+      yes({ visitIds: [...new Set(orderIds.flatMap((id) => phones.get(id) ?? []))] }),
     listConfirmedAtTable: ({ after, limit }) => yes(pageOfChanges(confirmed, after, limit)),
     readQuestions: ({ orderIds }) =>
       yes({
@@ -53,5 +59,5 @@ export function fakeQr() {
       );
     },
   });
-  return { ...fake, open, questions, confirmed };
+  return { ...fake, open, questions, confirmed, table, phones };
 }

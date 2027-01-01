@@ -439,6 +439,14 @@ export const enquiries = pgTable('enquiries', {
   doneBy: uuid('done_by'),
 });
 
+/** Which owner was sent an email that a trial ends. */
+export const tenantTrialNotices = pgTable('tenant_trial_notices', {
+  tenantId: uuid('tenant_id').notNull(),
+  dockId: text('dock_id').notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  toldAt: timestamp('told_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Which owner was sent an email about which version of a text. */
 export const tenantTextNotices = pgTable('tenant_text_notices', {
   tenantId: uuid('tenant_id').notNull(),

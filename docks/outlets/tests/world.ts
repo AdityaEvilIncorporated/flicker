@@ -43,8 +43,13 @@ export function outletsWorld() {
   const whereIs = async (tx: Tx) =>
     (await tx.execute<{ id: string | null }>(sql`SELECT app.outlet_id() AS id`)).rows[0]?.id ?? '';
   const not = () => Promise.reject(new Error('Nobody asks this here'));
-  const silent = <T extends object>(calls: T) =>
-    Object.fromEntries(Object.keys(calls).map((k) => [k, { staff: 'any_role', answer: not }]));
+  const silent = (calls: Record<string, { readonly callers: readonly string[] }>) =>
+    Object.fromEntries(
+      Object.entries(calls).map(([name, { callers }]) => [
+        name,
+        { ...(callers.includes('staff') && { staff: 'any_role' }), answer: not },
+      ]),
+    );
   const docks = [
     pretend('menu', 9001, {
       offers: answerCalls(menuCalls)({

@@ -929,6 +929,60 @@ describe('the roles in the database', () => {
   });
 });
 
+describe('the end of a trial', () => {
+  const told = (r: Restaurant) => r.told().filter((subject) => /trial/.test(subject));
+
+  test('is told once, by day, three days before', async () => {
+    const r = await restaurant(today, { menu: 'trial', orders: 'trial' });
+    const ends = Date.now() + 10 * 24 * HOUR;
+    clock = noon + 5 * 24 * HOUR;
+    await look();
+    expect(told(r)).toEqual([]);
+    const near = dayInIndia(ends - 2 * 24 * HOUR);
+    clock = midnight(near) + 2 * HOUR;
+    await look();
+    expect(told(r)).toEqual([]);
+    clock = midnight(near) + 12 * HOUR;
+    await look();
+    await look();
+    expect(told(r)).toEqual([expect.stringMatching(/^Flicker: Your trial ends on /)]);
+    // A longer trial has another end.
+    await sql(
+      `UPDATE tenant_docks SET trial_ends_at = trial_ends_at + interval '20 days' WHERE tenant_id = $1`,
+      [r.id],
+    );
+    await look();
+    expect(told(r)).toHaveLength(1);
+    clock += 20 * 24 * HOUR;
+    await look();
+    expect(told(r)).toHaveLength(2);
+  });
+
+  test('is not told when the feature has a price since, and told again after a failed email', async () => {
+    const [kept, r] = [
+      await restaurant(today, { menu: 'trial' }),
+      await restaurant(today, { menu: 'trial' }),
+    ];
+    await oldPrice([
+      kept.id,
+      randomUUID(),
+      'menu',
+      'paid',
+      49_900,
+      null,
+      boss.id,
+      `${today}T11:00:00+05:30`,
+    ]);
+    clock = midnight(dayInIndia(Date.now() + 8 * 24 * HOUR)) + 12 * HOUR;
+    const broken = { ...emailAdapter, send: () => Promise.reject(new Error('down')) };
+    await makeJob({ mail: broken }).runOnce();
+    expect(told(r)).toEqual([]);
+    await look();
+    expect(told(r)).toHaveLength(1);
+    expect(told(kept)).toEqual([]);
+  });
+});
+
 // Last, because from here on every owner has new terms to read.
 describe('new terms', () => {
   test('new terms are told once, by day, to owners who agreed to the ones before', async () => {

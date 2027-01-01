@@ -85,7 +85,8 @@ test.each(everyCall)('$name never takes a restaurant from the caller', ({ call }
 test('who may call what', () => {
   const mayNotCall = (caller: 'staff' | 'diner' | 'event') =>
     everyCall.filter(({ call }) => !call.callers.includes(caller)).map(({ name }) => name);
-  expect(mayNotCall('staff')).toEqual([]);
+  // What a guest's phone shows is about the visit that asks.
+  expect(mayNotCall('staff')).toEqual(['qr.readTable']);
   // A diner's phone never leads to these, and an event has nobody to be responsible for them.
   expect(mayNotCall('diner')).toEqual([
     'menu.markSoldOut',
@@ -97,7 +98,6 @@ test('who may call what', () => {
     'orders.cancelLine',
     'orders.markPaid',
     'orders.undoPaid',
-    'orders.listSittingOrders',
     'orders.isTakingOrders',
     'orders.sumOrderDays',
     'orders.sumOrderItems',
@@ -130,6 +130,7 @@ test('who may call what', () => {
     'kitchen.releaseCourse',
     'qr.readQuestions',
     'qr.askGuests',
+    'qr.readTable',
   ]);
 });
 
@@ -147,6 +148,8 @@ test('when a dock is off, only lookups of existing records answer', () => {
     'kitchen.readItemStates',
     'qr.readQuestions',
     'qr.listOpen',
+    'qr.readTable',
+    'qr.listPhones',
     'qr.listConfirmedAtTable',
   ]);
 });

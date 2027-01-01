@@ -1,12 +1,14 @@
 import { answerCalls } from '@flicker/dock-sdk';
-import { billingCalls, type BillSummary } from '@flicker/schemas';
+import { billingCalls, type BillSummary, type GuestBill } from '@flicker/schemas';
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import { sendEvent } from '@flicker/station/events';
-import { and, asc, eq, exists, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, exists, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
+import { taxLines } from '../tax-lines';
 import { newestRules } from './setup';
-import { payablePaise, refundedPaise, withContents, type Act } from './store';
+import { payablePaise, refundedPaise, toView, withContents, type Act, type Bill } from './store';
+
 import { readTaxPapers } from './papers';
 import {
   listBillChanges,
@@ -99,6 +101,64 @@ async function summaries(
   return all;
 }
 
+/** What the guests who pay it may read: not whom it is billed to, and no name of staff. */
+function forGuests(bill: Bill): GuestBill {
+  const view = toView(bill);
+  const { added, included } = taxLines(view);
+  return {
+    billId: view.billId,
+    number: view.number,
+    seller: view.business.name,
+    issuedAt: view.issuedAt,
+    lines: view.lines.map((l) => ({
+      name: l.name,
+      variantName: l.variantName,
+      choices: l.choices.map(({ name, count }) => ({ name, count })),
+      amount: l.amount,
+      linePaise: l.linePaise,
+    })),
+    subtotalPaise: view.subtotalPaise,
+    discountPaise: view.discount?.amountPaise ?? 0,
+    serviceChargePaise: view.serviceCharge?.amountPaise ?? 0,
+    chargeOffPaise: view.serviceCharge?.takenOff?.amountPaise ?? 0,
+    taxes: [
+      ...added.map((tax) => ({ ...tax, included: false })),
+      ...included.map((tax) => ({ ...tax, included: true })),
+    ],
+    roundOffPaise: view.roundOffPaise,
+    payablePaise: view.payablePaise,
+    refundedPaise: view.refundedPaise,
+  };
+}
+
+/** The bills that count with a line of one of these orders, the oldest first. */
+async function billsOf(tx: Tx, { tenantId }: TenantSession, orderIds: readonly string[]) {
+  const rows = await tx
+    .select({ bill: getTableColumns(t.bills) })
+    .from(t.bills)
+    .leftJoin(t.voids, and(eq(t.voids.tenantId, t.bills.tenantId), eq(t.voids.billId, t.bills.id)))
+    .where(
+      and(
+        eq(t.bills.tenantId, tenantId),
+        isNull(t.voids.id),
+        exists(
+          tx
+            .select({ id: t.lines.id })
+            .from(t.lines)
+            .where(
+              and(
+                eq(t.lines.tenantId, tenantId),
+                inArray(t.lines.orderId, [...orderIds]),
+                eq(t.lines.billId, t.bills.id),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(t.bills.issuedAt), asc(t.bills.id));
+  return rows.map((r) => r.bill);
+}
+
 /** What other docks may ask. */
 export const billingOffer = answerCalls(billingCalls)({
   readBill: {
@@ -128,36 +188,16 @@ export const billingOffer = answerCalls(billingCalls)({
     // The base refuses for this dock when it is not on.
     answer: async () => ({ ok: true, value: { making: true } }),
   },
+  readGuestBills: {
+    async answer({ tx, session }, { orderIds }) {
+      const found = await withContents(tx, session, await billsOf(tx, session, orderIds));
+      return { ok: true, value: { bills: found.map(forGuests) } };
+    },
+  },
   listOrderBills: {
     staff: 'any_role',
     async answer({ tx, session }, { orderId }) {
-      const { tenantId } = session;
-      const rows = await tx
-        .select({ id: t.bills.id })
-        .from(t.bills)
-        .leftJoin(
-          t.voids,
-          and(eq(t.voids.tenantId, t.bills.tenantId), eq(t.voids.billId, t.bills.id)),
-        )
-        .where(
-          and(
-            eq(t.bills.tenantId, tenantId),
-            isNull(t.voids.id),
-            exists(
-              tx
-                .select({ id: t.lines.id })
-                .from(t.lines)
-                .where(
-                  and(
-                    eq(t.lines.tenantId, tenantId),
-                    eq(t.lines.orderId, orderId),
-                    eq(t.lines.billId, t.bills.id),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .orderBy(asc(t.bills.issuedAt), asc(t.bills.id));
+      const rows = await billsOf(tx, session, [orderId]);
       const bills = await summaries(
         tx,
         session,

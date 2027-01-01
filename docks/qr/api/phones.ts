@@ -13,11 +13,18 @@ export async function tellPhones(
   tx: Tx,
   session: TenantSession,
   recordId: string,
-  at: {
-    readonly placeIds?: readonly string[];
-    readonly sittingIds?: readonly (string | null)[];
-  },
+  at: At,
 ): Promise<void> {
+  tellVisits(session, qrManifest, recordId, await phonesAt(tx, session, at));
+}
+
+interface At {
+  readonly placeIds?: readonly string[];
+  readonly sittingIds?: readonly (string | null)[];
+}
+
+/** The visits at these places and of these parties. It can be one too many. */
+export async function phonesAt(tx: Tx, session: TenantSession, at: At): Promise<string[]> {
   const visits = new Set(await openVisitsAt(tx, session, at.placeIds ?? []));
   const sittings = (at.sittingIds ?? []).filter((id): id is string => id !== null);
   if (sittings.length > 0) {
@@ -32,7 +39,7 @@ export async function tellPhones(
       );
     for (const link of links) visits.add(link.visitId);
   }
-  tellVisits(session, qrManifest, recordId, [...visits]);
+  return [...visits];
 }
 
 /** Tells the phones that show this order. False when it is not an order of this dock. */
