@@ -3,6 +3,7 @@ import { accountsDock } from '@flicker/dock-accounts';
 import { billingDock } from '@flicker/dock-billing';
 import { deliveryDock } from '@flicker/dock-delivery';
 import { kitchenDock } from '@flicker/dock-kitchen';
+import { mealPlansDock } from '@flicker/dock-meal-plans';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
@@ -29,6 +30,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     printingDock,
     qrDock,
     paymentsDock,
+    mealPlansDock,
     shiftsDock,
     reportsDock,
     staffDock,
@@ -59,6 +61,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     kitchen: true,
     printing: true,
     payments: true,
+    'meal-plans': true,
     shifts: true,
     reports: false,
     staff: true,

@@ -641,6 +641,28 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Three games with prizes');
   }
 
+  if (has('meal-plans')) {
+    const path = '/api/docks/meal-plans';
+    const plan = { id: idOf('meal plan'), name: 'Monthly lunch', meals: 26, times: ['lunch'] };
+    const pricePaise = 234_000;
+    // Made once: an owner who tries it out may have changed it, or ended the plan of the sample guest.
+    const { plans } = (await owner('GET', `${path}/plans`)).body as { plans: { id: string }[] };
+    if (!plans.some((one) => one.id === plan.id)) {
+      const terms = { ...plan, days: 35, pricePaise, active: true };
+      await save(owner, 'POST', `${path}/plans`, terms);
+      // Without a number, because a made-up one may be a real person's.
+      const customerId = idOf('meal plan customer');
+      await save(owner, 'POST', '/api/customers', { id: customerId, name: 'Sample guest' });
+      const guestId = idOf('meal plan guest');
+      await save(owner, 'POST', `${path}/guests`, { id: guestId, customerId });
+      await save(owner, 'POST', `${path}/passes`, {
+        ...{ id: idOf('sold meal plan'), guestId, planId: plan.id, pricePaise, paidHow: 'cash' },
+        firstDay: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+      });
+    }
+    say('A meal plan, and a guest who has one');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';

@@ -5,6 +5,7 @@ import { accountsDock } from '@flicker/dock-accounts';
 import { billingDock } from '@flicker/dock-billing';
 import { deliveryDock } from '@flicker/dock-delivery';
 import { kitchenDock } from '@flicker/dock-kitchen';
+import { mealPlansDock } from '@flicker/dock-meal-plans';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
@@ -41,6 +42,7 @@ const docks = [
   qrDock,
   paymentsDock,
   punchCardDock,
+  mealPlansDock,
   shiftsDock,
   reportsDock,
   rewardsDock,

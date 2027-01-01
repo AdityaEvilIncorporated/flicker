@@ -27,6 +27,7 @@ async function addRestaurant(url?: URL) {
         'printing',
         'payments',
         'punch-card',
+        'meal-plans',
         'shifts',
         'reports',
         'rewards',
