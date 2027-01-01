@@ -1,5 +1,5 @@
--- Points and offers (T-121). Rows are only ever added, but for the code of a guest's page. What a guest has is the sum of the moves, and
--- is never stored. Links are checked at the end of a transaction.
+-- Points and offers (T-121). Rows are only ever added, but for the code of a guest's page. What a guest
+-- has is the sum of the moves, and is never stored. Links are checked at the end of a transaction.
 
 CREATE FUNCTION dk_rewards_no_change() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
