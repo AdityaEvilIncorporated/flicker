@@ -1,4 +1,4 @@
--- Points and offers (T-121). Rows are only ever added. What a guest has is the sum of the moves, and
+-- Points and offers (T-121). Rows are only ever added, but for the code of a guest's page. What a guest has is the sum of the moves, and
 -- is never stored. Links are checked at the end of a transaction.
 
 CREATE FUNCTION dk_rewards_no_change() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
@@ -65,9 +65,11 @@ CREATE INDEX dk_rewards_members_newest ON dk_rewards_members (tenant_id, created
 SELECT app.protect('dk_rewards_members');
 GRANT SELECT, INSERT ON dk_rewards_members TO flicker_app;
 GRANT SELECT ON dk_rewards_members TO flicker_jobs;
--- So that a row can be locked. Nothing in it changes.
+-- So that a row can be locked, and a guest can get a new address. Nothing else in it changes.
 GRANT UPDATE (code) ON dk_rewards_members TO flicker_app;
-CREATE TRIGGER no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON dk_rewards_members
+CREATE TRIGGER no_change
+  BEFORE UPDATE OF tenant_id, id, customer_id, staff_id, device_id, created_at OR DELETE OR TRUNCATE
+  ON dk_rewards_members
   FOR EACH STATEMENT EXECUTE FUNCTION dk_rewards_no_change();
 
 -- Whose bill it was. A bill and everything that corrects it is one visit, under the first bill's id.

@@ -5,7 +5,7 @@ import { AppError } from '@flicker/station';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { EndVisitInput } from './input';
-import { returnPoints, setEarned, usePoints } from './points';
+import { returnPoints, setEarned, spendPoints } from './points';
 import {
   billThatCounts,
   groupIdOf,
@@ -256,7 +256,7 @@ export async function noteTyped(
   const visit = await addVisit(act, member, id, { referenceMark, spentPaise });
   if (pick !== undefined) {
     await addUse(act, pick, { memberId: member.id, visitId: visit.id });
-    if (pick.points !== null) await usePoints(act, member, pick.id, pick.points);
+    if (pick.points !== null) await spendPoints(act, member, pick.id, pick.points);
   }
   await setEarned(act, visit, spentPaise);
   await act.log({

@@ -3,12 +3,14 @@ import type { IsolationCases } from '@flicker/db/testing';
 import { newPublicCode } from '@flicker/station/public';
 
 const ids = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID() });
+/** A code is there once in a restaurant. */
+let made = 0;
 const AT = '2026-12-28T06:30:00Z';
 
 /**
  * One entry per table. `pnpm check` runs these and fails when a table has none. Links are checked
  * when a transaction is saved and these never are, so what a row points to need not exist. Rows are
- * only ever added, so there is no change to try.
+ * only ever added, so there is no change to try, but for the code of a guest's page.
  */
 export const isolationCases: IsolationCases = {
   dk_rewards_point_rules: {
@@ -21,7 +23,8 @@ export const isolationCases: IsolationCases = {
   },
   dk_rewards_members: {
     row: (tenantId) => ({ ...ids(tenantId), customer_id: randomUUID(), code: newPublicCode() }),
-    change: {},
+    // For a guest whose address somebody else got hold of.
+    change: { code: newPublicCode() },
   },
   dk_rewards_visits: {
     row: (tenantId) => ({
@@ -55,7 +58,7 @@ export const isolationCases: IsolationCases = {
     change: {},
   },
   dk_rewards_offers: {
-    row: (tenantId) => ({ ...ids(tenantId), kind: 'coupon', code: 'DIWALI50' }),
+    row: (tenantId) => ({ ...ids(tenantId), kind: 'coupon', code: `OFFER${(made += 1)}` }),
     change: {},
   },
   dk_rewards_offer_terms: {

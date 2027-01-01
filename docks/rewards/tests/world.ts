@@ -247,7 +247,7 @@ export function rewardsWorld() {
       const before = billing.bills.get(from);
       const billId = randomUUID();
       const replaces = [from, ...(before?.replaces ?? [])];
-      if (pick !== undefined) expect(await useOffer(pick, billId, replaces)).toBe('ok');
+      if (pick !== undefined) expect(await putOn(pick, billId, replaces)).toBe('ok');
       billing.setBill({ billId, totalPaise, replaces });
       billing.setBill({ billId: from, isVoid: true, replacedBy: billId });
       payments.paid.add(billId);
@@ -268,7 +268,7 @@ export function rewardsWorld() {
       },
     })('rewards', rewardsCalls);
     /** What Billing asks while it saves a bill. `ok`, or why not. */
-    const useOffer = async (
+    const putOn = async (
       pick: Pick_,
       billId: string,
       replaces: string[] = [],
@@ -285,7 +285,7 @@ export function rewardsWorld() {
     /** Makes a paid bill with this offer on it, as Billing does. */
     const billWith = async (pick: Pick_, about: { paid?: boolean } = {}): Promise<string> => {
       const billId = randomUUID();
-      expect(await useOffer(pick, billId)).toBe('ok');
+      expect(await putOn(pick, billId)).toBe('ok');
       bill(pick.subtotalPaise - pick.amountPaise, { billId, ...about });
       await tell('billing.bill.issued', billId);
       return billId;
@@ -300,7 +300,7 @@ export function rewardsWorld() {
     return {
       ...place,
       ...{ owner, turn, setRules, offer, till, newGuest, deleteGuest, approve, tell },
-      ...{ bill, changeBill, correct, useOffer, billWith, rows, link, open },
+      ...{ bill, changeBill, correct, putOn, billWith, rows, link, open },
     };
   }
 

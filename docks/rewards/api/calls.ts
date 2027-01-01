@@ -1,7 +1,7 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { rewardsCalls } from '@flicker/schemas';
 import { memberOfPick, takePick } from './offers';
-import { usePoints } from './points';
+import { spendPoints } from './points';
 import { groupIdOf, lock, lockMember, openUses, Refused, type Act } from './store';
 import { addUse, endUse, visitFor } from './visits';
 
@@ -43,7 +43,7 @@ export const rewardsOffer = (now: () => Date) =>
             groupId,
           });
           if (member !== null && pick.points !== null) {
-            await usePoints(act, member, pick.id, pick.points);
+            await spendPoints(act, member, pick.id, pick.points);
           }
           return { ok: true, value: { name: pick.name } };
         } catch (err) {

@@ -93,7 +93,7 @@ describe('a coupon', () => {
     const picks = [];
     for (let i = 0; i < 4; i += 1) picks.push(await shop.owner.pick(10_000, { code: 'FIRST2' }));
     const billIds = picks.map(() => randomUUID());
-    const answers = await Promise.all(picks.map((p, i) => shop.useOffer(p, billIds[i] ?? '')));
+    const answers = await Promise.all(picks.map((p, i) => shop.putOn(p, billIds[i] ?? '')));
     expect(answers.toSorted()).toEqual(['offer_ended', 'offer_ended', 'ok', 'ok']);
     expect(await shop.owner.cannotPick(10_000, { code: 'FIRST2' })).toBe('offer_used_up');
     // A bill that is void gives its use back.
@@ -168,16 +168,16 @@ describe('on a bill', () => {
     const offerId = await shop.offer(percent(10));
     const pick = await shop.owner.pick(10_000, { offerId });
     const billId = randomUUID();
-    const other = (changes: object) => shop.useOffer(pick, billId, [], changes);
+    const other = (changes: object) => shop.putOn(pick, billId, [], changes);
     expect(await other({ subtotalPaise: 10_001 })).toBe('offer_changed');
     expect(await other({ discount: { type: 'percent', value: 11 } })).toBe('offer_changed');
     expect(await other({ discount: { type: 'amount', value: 10 } })).toBe('offer_changed');
     expect(await other({ pickId: randomUUID() })).toBe('offer_changed');
-    expect(await shop.useOffer(pick, billId)).toBe('ok');
-    expect(await shop.useOffer(pick, randomUUID())).toBe('offer_ended');
+    expect(await shop.putOn(pick, billId)).toBe('ok');
+    expect(await shop.putOn(pick, randomUUID())).toBe('offer_ended');
     const old = await shop.owner.pick(10_000, { offerId });
     at('2026-12-28T09:00:00Z');
-    expect(await shop.useOffer(old, randomUUID())).toBe('offer_changed');
+    expect(await shop.putOn(old, randomUUID())).toBe('offer_changed');
   });
 
   test('an offer that changed since is chosen again', async () => {
@@ -185,13 +185,13 @@ describe('on a bill', () => {
     const offerId = await shop.offer(percent(10));
     const pick = await shop.owner.pick(10_000, { offerId });
     await shop.offer(percent(5), offerId);
-    expect(await shop.useOffer(pick, randomUUID())).toBe('offer_changed');
+    expect(await shop.putOn(pick, randomUUID())).toBe('offer_changed');
   });
 
   test('a pick of another restaurant is nothing here', async () => {
     const [shop, other] = [await world.restaurant(), await world.restaurant()];
     const pick = await other.owner.pick(10_000, { offerId: await other.offer(percent(10)) });
-    expect(await shop.useOffer(pick, randomUUID())).toBe('offer_changed');
+    expect(await shop.putOn(pick, randomUUID())).toBe('offer_changed');
   });
 
   test('a correction can keep the same one, or leaves it free', async () => {

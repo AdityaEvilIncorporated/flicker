@@ -71,7 +71,7 @@ async function settle(act: Act, memberId: string): Promise<void> {
 }
 
 /** Takes points off for a bill. */
-export async function usePoints(
+export async function spendPoints(
   act: Act,
   member: Member,
   useId: string,

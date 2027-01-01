@@ -191,7 +191,7 @@ describe('levels', () => {
     expect(await points(1_000)).toEqual([207, 'Gold']);
     // Using points does not lower the level.
     const pick = await shop.owner.pick(100_000, { points: 200 }, { customerId: guest });
-    expect(await shop.useOffer(pick, randomUUID())).toBe('ok');
+    expect(await shop.putOn(pick, randomUUID())).toBe('ok');
     expect(await shop.owner.guest(guest)).toMatchObject({ points: 7, level: 'Gold' });
     at('2028-01-15T06:30:00Z');
     expect((await shop.owner.guest(guest)).level).toBeNull();
@@ -222,7 +222,7 @@ describe('the rules for using points', () => {
     await shop.owner.note(guest, shop.bill(100_000));
     const pick = () => shop.owner.pick(50_000, { points: 70 }, { customerId: guest });
     const picks = [await pick(), await pick()];
-    const answers = await Promise.all(picks.map((p) => shop.useOffer(p, randomUUID())));
+    const answers = await Promise.all(picks.map((p) => shop.putOn(p, randomUUID())));
     expect(answers.sort()).toEqual(['offer_ended', 'ok']);
     expect((await shop.owner.guest(guest)).points).toBe(30);
   });
