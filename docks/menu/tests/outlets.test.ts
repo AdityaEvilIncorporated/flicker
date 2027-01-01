@@ -38,7 +38,7 @@ async function twoOutlets() {
     })('menu', menuCalls);
   };
   const second = shop.as(there.owner);
-  const own = (targetId: string, prices: OutletPrices | null, outletId = there.outletId) =>
+  const own = (targetId: string, prices: OutletPrices | null, outletId: string = there.outletId) =>
     calls(outletId).setOutletPrice({ changeId: randomUUID(), targetId, prices });
   const leaveOut = (itemId: string, leftOut = true) =>
     calls(there.outletId).setLeftOut({ changeId: randomUUID(), itemId, leftOut });
@@ -82,7 +82,7 @@ describe('an own price', () => {
     });
     await shop.own(large, rupees(5_500));
     await shop.own(large, rupees(4_500), shop.outletId);
-    const ask = async (at: typeof shop.second, variantId: ReturnType<typeof randomUUID>) =>
+    const ask = async (at: typeof shop.second, variantId: string) =>
       (await at.price([line(coffee, { variantId })])).value.totalPaise;
     expect([await ask(shop.menu, small), await ask(shop.menu, large)]).toEqual([3_000, 4_500]);
     expect([await ask(shop.second, small), await ask(shop.second, large)]).toEqual([3_000, 5_500]);
