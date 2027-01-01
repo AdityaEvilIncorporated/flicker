@@ -1268,8 +1268,8 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     /** The server's time, as this device knows it. */
     time: async () => timeOn(await device()),
     /** For `@flicker/station/qr`, which turns this into codes and back. */
-    handOver: async (ids) => (await handoffs()).handOver(ids),
-    openHandoff: async (sealed) => (await handoffs()).open(sealed),
+    handOver: async (ids: readonly string[]) => (await handoffs()).handOver(ids),
+    openHandoff: async (sealed: Uint8Array) => (await handoffs()).open(sealed),
     takeIn,
     /** The restaurant that this browser belongs to now. Pass it to `save` if time goes by between. */
     restaurant: async () => (await device()).tenantId,
