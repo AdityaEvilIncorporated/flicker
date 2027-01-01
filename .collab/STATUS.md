@@ -1,11 +1,11 @@
 # Status
 
-Updated 1 January 2027, 18:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 1 January 2027, 22:15 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.1.0` (`c18c688`), on the server and all four sites since 31 December. `main` is the same commit. Ordering in the app is off for everyone (D-032).
-**`dev`, not live:** everything in `HANDOVER.md`, part 3: the new look and thirteen more docks among it. `v1.2.0` is commit `5a15cb62` and waits for the Mac. What came after it is ready as `v1.3.0`.
+**Live:** `v1.3.0` (`6806fdb6`), on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is the same commit. `v1.2.0` came just before it. The smoke test and the script of the test restaurant passed on both. Ordering in the app is off for everyone (D-032).
+**`dev`, not live:** busy staff screens stay below their request limit (PR 179). It goes out as `v1.3.1`, with what the tests on the live site find.
 **Open pull requests:** none.
-**Being built:** the last look at the screens of Outlets. It is for the release after `v1.3.0`.
+**Being built:** nothing new. The live site is being tested with real accounts, and its faults come first.
 **Broken:** nothing known on `dev` or live. All browser tests passed on `v1.3.0` (base 43, docks 171, platform 3, sign-up 4, live 1, stage 0 2, admin 8). None of it was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -42,9 +42,8 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Release `v1.2.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
-2. Then `v1.3.0`, the same way.
-3. Check the look of Outlets.
+1. Mend what the tests on the live site find, and release it as `v1.3.1`. Ordering in the app waits for that release.
+2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
 
