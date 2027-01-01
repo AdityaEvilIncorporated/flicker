@@ -36,6 +36,8 @@ async function dismiss(page: Page) {
 async function check(page: Page, name: string, selector = 'button, input, select, a') {
   for (const width of [360, 1366]) {
     await page.setViewportSize({ width, height: 800 });
+    // From the top: a field that is half under the bar at the bottom is only a scroll away.
+    await page.evaluate(() => window.scrollTo(0, 0));
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
