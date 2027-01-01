@@ -129,6 +129,8 @@ export interface FilesPage {
     readonly businessBills: number;
     readonly otherBills: number;
     readonly creditNotes: number;
+    /** Bills and credit notes under another scheme, such as composition. They are not in the file. */
+    readonly leftOut: number;
     readonly taxablePaise: number;
     readonly cgstPaise: number;
     readonly sgstPaise: number;

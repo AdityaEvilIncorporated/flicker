@@ -27,7 +27,7 @@ Nothing can be added and all stays readable. News of a bill that changes meanwhi
 
 Flicker files no returns, and the page says that an accountant has to check the files.
 
-- **GSTR-1** (`api/gstr1.ts`): JSON for a month. Nobody publishes the exact format, so it follows descriptions of what the portal's offline tool writes. **It was never uploaded to the portal.** Everything is inside the state. Bills with a GSTIN are listed one by one. Credit notes for everybody else make their sums smaller. Liquor is outside GST. Unused bill numbers count as cancelled
+- **GSTR-1** (`api/gstr1.ts`): JSON for a month. Nobody publishes the exact format, so it follows descriptions of what the portal's offline tool writes. **It was never uploaded to the portal.** Everything is inside the state. Bills with a GSTIN are listed one by one. Credit notes for everybody else make their sums smaller. Liquor is outside GST. Only what was sold under regular GST is in it, and a month without any has no file. In a month with both schemes the table of used numbers still counts all, and the page says so. Unused bill numbers count as cancelled
 - **Tally** (`api/tally.ts`): two XML files, ledgers and then vouchers. Bills with a GSTIN have a voucher each, all others one a day. Every voucher adds up to zero, or no file is made. Its id stays the same, so a second import should change it and not add it again. **It was never imported into a real Tally.** Left out: purchases from Stock, and what customers owe or paid later
 
 ## Addresses, under `/api/docks/accounts`

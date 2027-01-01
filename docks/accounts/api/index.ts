@@ -38,7 +38,7 @@ import {
   spentElsewhere,
   takeBackExpense,
 } from './expenses';
-import { makeGstr1, sumGst } from './gstr1';
+import { isRegular, makeGstr1, sumGst } from './gstr1';
 import {
   chargeInput,
   expenseInput,
@@ -51,6 +51,7 @@ import {
   tallyInput,
 } from './input';
 import { readMonth } from './month';
+import type { Papers } from './papers';
 import { Refused, refuse, spanOf, type Act, type Sources } from './store';
 import { ledgersXml, makeVouchers, vouchersXml } from './tally';
 
@@ -245,23 +246,20 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   /** Asked before the transaction: it reads another database. */
   const gstinOf = async (c: Ctx) => (await deps.readBusiness(c))?.gstin ?? null;
 
+  const gstOf = (papers: Papers, gstin: string | null) => {
+    if (gstin === null) return 'not_registered';
+    if (isRegular(papers)) return 'ready';
+    return papers.bills.length + papers.days.length > 0 ? 'not_registered' : 'no_bills';
+  };
+
   app.get('/files', mayManage, async (c) => {
     const month = monthOf(c);
     const gstin = await gstinOf(c);
     return read(c, async (from): Promise<FilesPage> => {
       const papers = await papersOf(from, month);
       if (papers === undefined) return { month, gst: 'no_billing', sums: null };
+      const gst = gstOf(papers, gstin);
       const sums = sumGst(papers);
-      const count = sums.businessBills + sums.otherBills + sums.creditNotes;
-      const isRegular =
-        papers.bills.length + papers.notes.length > 0 ||
-        papers.rows.some((row) => row.regime === 'regular');
-      const gst =
-        gstin === null || (count > 0 && !isRegular)
-          ? 'not_registered'
-          : count === 0
-            ? 'no_bills'
-            : 'ready';
       return { month, gst, sums: gst === 'ready' ? sums : null };
     });
   });
@@ -282,7 +280,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return orRefusal(c, async () => {
       const file = await withSources(c, async (from) => {
         const papers = (await papersOf(from, month)) ?? refuse('no_billing');
-        if (gstin === null) refuse('not_registered');
+        const gst = gstOf(papers, gstin);
+        if (gstin === null || gst !== 'ready') refuse(gst);
         await logged(c, from, { file: 'gst', ...spanOf(month) });
         return makeGstr1(papers, gstin, month);
       });

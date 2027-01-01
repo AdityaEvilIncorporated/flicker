@@ -69,14 +69,15 @@ export async function readTaxPapers(
      WHERE buyer_gstin IS NOT NULL GROUP BY id, tax_class ORDER BY id, tax_class`);
   const rowsOf = Map.groupBy(ofPapers, (row) => row.id);
   const PAPER = sql`
-    id, number, to_char(day, 'YYYY-MM-DD') AS day, buyer_name AS "buyerName",
+    id, regime, number, to_char(day, 'YYYY-MM-DD') AS day, buyer_name AS "buyerName",
     buyer_gstin AS gstin, service_code AS "serviceCode", total_paise::float8 AS "totalPaise",
     round_off_paise AS "roundOffPaise"`;
   interface Found extends Omit<Paper, 'billId' | 'rows'>, Record<string, unknown> {
     readonly id: string;
   }
   const withRows = (found: Found) => ({
-    ...{ number: found.number, day: found.day, buyerName: found.buyerName, gstin: found.gstin },
+    ...{ regime: found.regime, number: found.number, day: found.day },
+    ...{ buyerName: found.buyerName, gstin: found.gstin },
     ...{ serviceCode: found.serviceCode, totalPaise: found.totalPaise },
     roundOffPaise: found.roundOffPaise,
     rows: (rowsOf.get(found.id) ?? []).map((row) => ({
@@ -92,17 +93,19 @@ export async function readTaxPapers(
 
   const { rows: byDay } = await tx.execute<TaxPapers['days'][number] & Record<string, unknown>>(sql`
     WITH every AS (
-      SELECT day, 1 AS bills, total_paise AS total, round_off_paise AS off,
+      SELECT day, regime, 1 AS bills, total_paise AS total, round_off_paise AS off,
              0 AS notes, 0 AS credited, 0 AS credited_off
         FROM (${bills}) b WHERE buyer_gstin IS NULL
       UNION ALL
-      SELECT day, 0, 0, 0, 1, total_paise, round_off_paise
+      SELECT day, regime, 0, 0, 0, 1, total_paise, round_off_paise
         FROM (${notes}) n WHERE buyer_gstin IS NULL
     )
     SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(bills)::int AS bills,
            ${sum(sql`total`)} AS "totalPaise", ${sum(sql`off`)} AS "roundOffPaise",
            sum(notes)::int AS notes, ${sum(sql`credited`)} AS "creditedPaise",
-           ${sum(sql`credited_off`)} AS "creditedRoundOffPaise"
+           ${sum(sql`credited_off`)} AS "creditedRoundOffPaise",
+           coalesce(sum(bills) FILTER (WHERE regime = 'regular'), 0)::int AS "regularBills",
+           coalesce(sum(notes) FILTER (WHERE regime = 'regular'), 0)::int AS "regularNotes"
       FROM every GROUP BY day ORDER BY day`);
 
   const { rows: sums } = await tx.execute<

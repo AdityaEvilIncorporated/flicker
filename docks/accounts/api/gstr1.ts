@@ -36,15 +36,25 @@ const items = (rates: readonly WithRate[]) =>
     itm_det: { rt: percent, ...taxes(sum) },
   }));
 
-/** Bills for guests without a GSTIN, of the days when the restaurant was registered as usual. */
-const others = (papers: Papers) => papers.rows.filter((row) => row.regime === 'regular');
+/**
+ * Only what was sold under the regular scheme. Under the composition scheme a restaurant files another
+ * return, also for a bill with the GSTIN of its buyer.
+ */
+const regular = <T extends { readonly regime: string }>(all: readonly T[]) =>
+  all.filter((one) => one.regime === 'regular');
+const others = (papers: Papers) => regular(papers.rows);
+
+export const isRegular = (papers: Papers): boolean =>
+  [papers.bills, papers.notes, papers.rows].some(
+    (all) => regular<{ regime: string }>(all).length > 0,
+  );
 
 export function makeGstr1(papers: Papers, gstin: string, month: string) {
   const pos = gstin.slice(0, 2);
   const byBuyer = <T extends { readonly gstin: string }, V>(all: readonly T[], of: (one: T) => V) =>
     [...Map.groupBy(all, (one) => one.gstin)].map(([ctin, mine]) => ({ ctin, list: mine.map(of) }));
 
-  const taxed = papers.bills.filter((b) => items(byRate(b.rows)).length > 0);
+  const taxed = regular(papers.bills).filter((b) => items(byRate(b.rows)).length > 0);
   const b2b = byBuyer(taxed, (b) => ({
     ...{
       inum: b.number,
@@ -56,7 +66,7 @@ export function makeGstr1(papers: Papers, gstin: string, month: string) {
     },
     itms: items(byRate(b.rows)),
   })).map(({ ctin, list }) => ({ ctin, inv: list }));
-  const lowered = papers.notes.filter((n) => items(byRate(n.rows)).length > 0);
+  const lowered = regular(papers.notes).filter((n) => items(byRate(n.rows)).length > 0);
   const cdnr = byBuyer(lowered, (n) => ({
     ...{ ntty: 'C', nt_num: n.number, nt_dt: day(n.day), val: rupees(n.totalPaise), pos },
     ...{ rchrg: 'N', inv_typ: 'R', itms: items(byRate(n.rows)) },
@@ -70,8 +80,12 @@ export function makeGstr1(papers: Papers, gstin: string, month: string) {
   }));
 
   const ofBusiness = [
-    ...papers.bills.flatMap((b) => b.rows.map((row) => ({ ...b, row, sum: plus(NONE, row) }))),
-    ...papers.notes.flatMap((n) => n.rows.map((row) => ({ ...n, row, sum: plus(NONE, row, -1) }))),
+    ...regular(papers.bills).flatMap((b) =>
+      b.rows.map((row) => ({ ...b, row, sum: plus(NONE, row) })),
+    ),
+    ...regular(papers.notes).flatMap((n) =>
+      n.rows.map((row) => ({ ...n, row, sum: plus(NONE, row, -1) })),
+    ),
   ].map(({ serviceCode, row, sum }) => ({ serviceCode, taxClass: row.taxClass, sum }));
   const ofOthers = others(papers).map((row) => ({
     ...{ serviceCode: row.serviceCode, taxClass: row.taxClass, sum: net(row) },
@@ -126,8 +140,12 @@ export function makeGstr1(papers: Papers, gstin: string, month: string) {
 /** What the page shows of the file, so that it can be compared with the bills. */
 export function sumGst(papers: Papers) {
   const rows = [
-    ...papers.bills.flatMap((b) => b.rows.map((r) => ({ c: r.taxClass, sum: plus(NONE, r) }))),
-    ...papers.notes.flatMap((n) => n.rows.map((r) => ({ c: r.taxClass, sum: plus(NONE, r, -1) }))),
+    ...regular(papers.bills).flatMap((b) =>
+      b.rows.map((r) => ({ c: r.taxClass, sum: plus(NONE, r) })),
+    ),
+    ...regular(papers.notes).flatMap((n) =>
+      n.rows.map((r) => ({ c: r.taxClass, sum: plus(NONE, r, -1) })),
+    ),
     ...others(papers).map((r) => ({ c: r.taxClass, sum: plus(r.billed, r.credited, -1) })),
   ];
   const sumOf = (isOutside: boolean) =>
@@ -136,9 +154,14 @@ export function sumGst(papers: Papers) {
       .reduce((all, r) => plus(all, r.sum), NONE);
   const { taxablePaise, cgstPaise, sgstPaise } = sumOf(false);
   return {
-    businessBills: papers.bills.length,
-    otherBills: papers.days.reduce((all, d) => all + d.bills, 0),
-    creditNotes: papers.notes.length + papers.days.reduce((all, d) => all + d.notes, 0),
+    businessBills: regular(papers.bills).length,
+    otherBills: papers.days.reduce((all, d) => all + d.regularBills, 0),
+    creditNotes:
+      regular(papers.notes).length + papers.days.reduce((all, d) => all + d.regularNotes, 0),
+    /** Bills and credit notes under another scheme. */
+    leftOut:
+      [...papers.bills, ...papers.notes].filter((one) => one.regime !== 'regular').length +
+      papers.days.reduce((all, d) => all + d.bills + d.notes - d.regularBills - d.regularNotes, 0),
     ...{ taxablePaise, cgstPaise, sgstPaise, outsidePaise: sumOf(true).taxablePaise },
   };
 }
