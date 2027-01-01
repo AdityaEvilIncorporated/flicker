@@ -44,6 +44,10 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-039 | 2026-12-31 | GSTIN and FSSAI numbers are optional, with friendly hints and light checks only. A bill that needs a GSTIN by law still asks for it. | Owner, the last sentence is the lead's |
 | D-040 | 2026-12-31 | All 22 features are built now, with one made-up test restaurant that has every one of them. Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (`specs/money.md`). | Owner, the last sentence is the lead's |
 | D-041 | 2026-12-31 | A new Claude takes over the lead and goes on from here. The old lead stopped, saved everything and gave the lease back. | Owner |
+| D-042 | 2027-01-01 | The public features page calls something ready only when it is live and was tried. Billing is ready. Printing stays "being built" until it was tried on a real printer, and Payments until real charges are on (PR 155). | Coordinator |
+| D-043 | 2027-01-01 | There is no separate role for riders. Waiters and everybody at the counter can carry. A rider sees a name, number and address only for a run that is with them now (PR 159). | Build thread, after review |
+| D-044 | 2027-01-01 | Catering stays "coming soon" for real restaurants until the accountant has settled the GST rate for an event and the paper for an advance. | Coordinator |
+| D-045 | 2027-01-01 | Cash for something that is no bill (an account, prepaid credit, meal plans, catering) goes to the drawer through `recordCash` in Payments. Bar keeps its own list, which Shifts reads, because Bar also works without Payments. | Lead, after review |
 
 ## Waiting for the owner
 
