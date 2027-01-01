@@ -15,7 +15,7 @@ import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { dumpFile, folderTime, outdated, prune, runBackup, type BackupOptions } from './backup';
 import { saveDeleted } from './deleted';
-import { differences, readFingerprint } from './fingerprint';
+import { differences, readFingerprint, sameForm } from './fingerprint';
 import { onlyHarmless, withClient } from './postgres';
 import { restoreBackup, tryUpdates } from './restore';
 import { createBackupRole } from './role';
@@ -58,6 +58,29 @@ test('only the one harmless complaint of a newer pg_restore is let through', () 
   expect(onlyHarmless(`${known}pg_restore: error: connection lost\n`)).toBe(false);
   expect(onlyHarmless(ending)).toBe(false);
   expect(onlyHarmless('')).toBe(false);
+});
+
+describe('a rule that Postgres writes with other brackets after a restore', () => {
+  test.each([
+    ['((a >= 0) AND (a <= 9)) AND (b > a)', '(a >= 0) AND (a <= 9) AND (b > a)'],
+    ['CHECK ((((a) AND (b)) AND (c)))', 'CHECK (((a) AND (b) AND (c)))'],
+    ['((a OR b) OR c)', '(a OR b OR c)'],
+    ["((a = ') AND (') AND b) AND c", "(a = ') AND (') AND b AND c"],
+  ])('%s is the same rule', (before, after) => {
+    expect(sameForm(before)).toBe(sameForm(after));
+  });
+
+  test.each([
+    ['((a OR b) AND c)', '(a OR (b AND c))'],
+    ['((a OR b) AND c)', '(a OR b AND c)'],
+    ['(NOT (a AND b) AND c)', '(NOT a AND b AND c)'],
+    ['((a AND b) AND c)', '((a AND b) AND d)'],
+    ['f((a AND b)) AND c', 'f(a AND b) AND c'],
+    ["(a = '(b AND c)' AND d)", "(a = 'b AND c' AND d)"],
+    ['(a AND b)) x', '(a AND b)) y'],
+  ])('%s is not %s', (before, after) => {
+    expect(sameForm(before)).not.toBe(sameForm(after));
+  });
 });
 
 /** GitHub's machines have it. A Mac needs `brew install libpq`; without it these are skipped. */
