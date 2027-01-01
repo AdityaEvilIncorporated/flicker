@@ -34,7 +34,7 @@ export type Legal = {
   legalName: string;
   address: string;
   gstin: string | null;
-  fssai: string;
+  fssai: string | null;
 } | null;
 
 export type RequestRow = {
@@ -140,6 +140,8 @@ export type HomePage = {
   /** Not paid. `readOnlyFrom` is null until the owner was told. */
   unpaid: { restaurantId: string; name: string; dueFrom: string; readOnlyFrom: string | null }[];
   faultsOk: boolean;
+  /** False when the last good backup is more than a day old. */
+  backupsOk: boolean;
 };
 
 export type MemberRow = Me & {
@@ -272,6 +274,8 @@ export type AgreementsPage = {
     monthPaise: number;
     afterTrialsPaise: number;
     setupPaise: number;
+    signatory: string | null;
+    notes: string | null;
     versions: { terms: number; privacy: number; refunds: number | null };
   }[];
   signup: { at: string; email: string; terms: string | null; privacy: string | null } | null;

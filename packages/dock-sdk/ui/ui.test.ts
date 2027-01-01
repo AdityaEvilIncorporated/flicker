@@ -11,15 +11,7 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import {
-  callServer,
-  isNoAnswer,
-  mayPass,
-  onServerNews,
-  prepareWhile,
-  saveOnlyIn,
-  ServerError,
-} from './server';
+import { callServer, isNoAnswer, mayPass, onServerNews, saveOnlyIn, ServerError } from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi, type Role } from './types';
 
 const Nothing = () => null;
@@ -30,13 +22,12 @@ const ui = (id: string, landsFor: DockUi['screens'][number]['landsFor'] = []): D
     {
       path: 'board',
       title: id,
-      icon: Nothing,
       roles: ['owner', 'kitchen'],
       nav: true,
       landsFor,
       load,
     },
-    { path: 'setup', title: `${id} setup`, icon: Nothing, roles: ['owner'], load },
+    { path: 'setup', title: `${id} setup`, roles: ['owner'], load },
   ],
   parts: [{ slot: 'table.card', roles: ['owner', 'waiter'], load }],
 });
@@ -212,25 +203,6 @@ describe('calling the server', () => {
     answer(403, { error: { code: 'FORBIDDEN' } }, { 'X-Dock-State': 'off' });
     await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(news).toEqual(['signed_out', 'switches']);
-    stop();
-  });
-
-  test('an owner who prepares hears that the request was answered, not that someone changed it', async () => {
-    const news: string[] = [];
-    const stop = onServerNews((n) => news.push(n));
-    const refusal = { error: { code: 'CHANGED_MEANWHILE', message: 'Someone else changed this' } };
-    prepareWhile(() => true);
-    answer(409, refusal);
-    await expect(callServer('/api/x')).rejects.toMatchObject({
-      code: 'ANSWERED',
-      message: 'Your request was answered. Try again.',
-    });
-    answer(409, refusal);
-    await expect(callServer('/api/x', { quiet: true })).rejects.toMatchObject({ code: 'ANSWERED' });
-    prepareWhile(() => false);
-    answer(409, refusal);
-    await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'CHANGED_MEANWHILE' });
-    expect(news).toEqual(['answered']);
     stop();
   });
 

@@ -49,7 +49,7 @@ export function CallSheet({
           return (
             <li key={reason} className="flex flex-col gap-2">
               {open ? (
-                <div className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-primary bg-primary-container px-3 py-2 text-on-primary-container">
+                <div className="flex min-h-touch items-center justify-between gap-3 rounded bg-primary-container px-3 py-2 text-on-primary-container">
                   <span role="status">
                     <span className="block text-label-lg">{CALL_REASONS[reason]}</span>
                     {open.taken ? 'Your waiter is coming' : 'Called'}

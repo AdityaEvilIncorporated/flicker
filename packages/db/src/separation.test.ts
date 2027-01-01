@@ -49,6 +49,10 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_prices.admin_prices',
     'public.tenant_payments.admin_reads',
     // The setup cost (T-098). Tested in admin.test.ts and in apps/api/src/dues.
+    'public.tenant_deals.admin_reads',
+    'public.tenant_deals.admin_adds',
+    'public.tenant_deals.auth_reads_own',
+    'public.tenant_legal.admin_adds',
     'public.tenant_setup_prices.admin_reads',
     'public.tenant_setup_prices.admin_adds',
     'public.tenant_setup_prices.auth_reads_own',

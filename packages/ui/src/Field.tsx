@@ -24,7 +24,7 @@ export function Field(props: FieldProps) {
       </label>
       <div
         className={cx(
-          'flex min-h-touch items-center gap-2 rounded-md border bg-surface-bright px-3',
+          'flex min-h-touch items-center gap-2 rounded border bg-surface-bright px-3',
           'focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary',
           error ? 'border-error' : 'border-outline',
         )}

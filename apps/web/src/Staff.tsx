@@ -14,7 +14,7 @@ import {
   type DockUi,
 } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
-import { House, Settings as Gear, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AgreementGate } from './agreement/AgreementGate';
 import { useHeld } from './base/hold';
@@ -40,7 +40,7 @@ const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 export function Staff({
   uis,
   person,
-  switches: current,
+  switches,
   orderingOff,
   kitchenScreen,
   hash,
@@ -61,14 +61,10 @@ export function Staff({
   const [trail, setTrail] = useState(() => savedTrail(hash));
   const [pressed, setPressed] = useState<string>();
   useEffect(() => saveTrail(trail), [trail]);
-  // Approved while the owner fills something in: nothing works until they agree to the price, and
-  // the page they are on stays as it was until then, with what they typed.
-  const [prepared] = useState(person.preparing === true ? current : undefined);
   // Agreed to nothing yet. One stopped for everyone says so before anything else.
   const notOpen =
-    current.some((s) => s.state === 'unapproved') &&
-    current.every((s) => s.state === 'unapproved' || s.state === 'stopped');
-  const switches = notOpen && prepared !== undefined ? prepared : current;
+    switches.some((s) => s.state === 'unapproved') &&
+    switches.every((s) => s.state === 'unapproved' || s.state === 'stopped');
   const entries = menuEntries(uis, switches, role);
   if (trail.hash !== hash) {
     const inBar = navEntries(entries).some((e) => !e.wideOnly && e.href === hash);
@@ -83,14 +79,10 @@ export function Staff({
     customerRoute !== null || records
       ? ({ kind: 'none' } as const)
       : findScreen(uis, switches, role, hash);
-  const preparing = person.preparing === true;
-  const atSettings =
+  const settings =
     customerRoute === null ? /^#\/settings(?:\/([a-z-]*)(?:\/([a-z0-9/-]*))?)?$/.exec(hash) : null;
-  // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
-  const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
   const ownDevice = role === 'owner' && person.staffId === undefined;
-  const setup = ownDevice && !settings && (preparing || /^#\/setup(\/|$)/.test(hash));
-  const atList = setup && found.kind === 'none' && !hash.startsWith('#/setup/');
+  const setup = ownDevice && !settings && /^#\/setup(\/|$)/.test(hash);
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -127,28 +119,21 @@ export function Staff({
 
   const nav: NavItem[] = [
     {
-      label: preparing ? 'Set up' : 'Home',
+      label: 'Home',
       href: '#/',
-      icon: <House aria-hidden className="size-5" />,
       current: !records && found.kind === 'none' && !settings,
     },
-    ...navEntries(preparing ? [] : entries).map(({ screen, href, wideOnly }) => ({
+    ...navEntries(entries).map(({ screen, href, wideOnly }) => ({
       label: screen.title,
       href,
       wideOnly,
-      icon: <screen.icon aria-hidden className="size-5" />,
       current: found.kind === 'screen' && barPlace(trail) === href,
     })),
-    ...(preparing
-      ? []
-      : [
-          {
-            label: 'Settings',
-            href: '#/settings',
-            icon: <Gear aria-hidden className="size-5" />,
-            current: settings !== null || records !== undefined,
-          },
-        ]),
+    {
+      label: 'Settings',
+      href: '#/settings',
+      current: settings !== null || records !== undefined,
+    },
   ];
 
   const title =
@@ -200,7 +185,7 @@ export function Staff({
       <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
     ) : setup ? (
       <Suspense fallback={<Loading />}>
-        <SetupPage preparing={preparing} page={hash.slice('#/setup/'.length)} />
+        <SetupPage page={hash.slice('#/setup/'.length)} />
       </Suspense>
     ) : (
       <Home
@@ -245,9 +230,6 @@ export function Staff({
           nav={held ? [] : nav}
           wayBack={(head) => {
             if (held) return undefined;
-            // While preparing, only the request is above the list.
-            if (preparing && atList)
-              return typeof head?.back === 'function' ? head.back : undefined;
             return wayBack(trail, head);
           }}
           status={
@@ -255,9 +237,9 @@ export function Staff({
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button
-                  look="secondary"
+                  look="quiet"
                   icon={<Users aria-hidden className="size-5" />}
-                  className="gap-0 px-3 sm:gap-2 sm:px-4"
+                  className="gap-0 px-3 text-on-surface! sm:gap-2"
                   onClick={startSwitching}
                 >
                   <span className="sr-only sm:not-sr-only">Switch</span>
@@ -268,7 +250,7 @@ export function Staff({
         >
           <OfflineWarnings />
           <AgreementGate
-            active={ownDevice && !preparing && !settings}
+            active={ownDevice && !settings}
             home={customerRoute === null && !records && found.kind === 'none' && !setup}
             onAgreed={() => void reload()}
           >

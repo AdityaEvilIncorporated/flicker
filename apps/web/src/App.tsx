@@ -6,11 +6,10 @@ import {
   ErrorState,
   Loading,
   ToastProvider,
-  useToast,
   NoInternet,
   ServerDown,
 } from '@flicker/ui';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { AtPin } from './AtPin';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
@@ -98,16 +97,6 @@ function SignedIn({ hash }: { hash: string }) {
     if (ready) setNoBoard(false);
   }, [ready]);
 
-  const toast = useToast();
-  const preparing = session.kind === 'ready' ? session.person.preparing === true : undefined;
-  const wasPreparing = useRef(preparing);
-  useEffect(() => {
-    if (wasPreparing.current === true && preparing === false) {
-      toast('Your restaurant is approved. You can go on here.');
-    }
-    wasPreparing.current = preparing;
-  }, [preparing, toast]);
-
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {
     const staff = session.person.staffId !== undefined;
@@ -175,6 +164,10 @@ function SignedIn({ hash }: { hash: string }) {
         <ServerDown onCheck={() => void reload()}>
           Staff who are already signed in can go on working. Nothing they save is lost.
         </ServerDown>
+      ) : session.why === 'no_answer' ? (
+        <NoInternet title="No answer yet" onRetry={() => void reload()}>
+          The connection is slow, or our server does not answer. Check the Wi-Fi or mobile data.
+        </NoInternet>
       ) : session.why === 'no_internet' ? (
         <NoInternet onRetry={() => void reload()}>
           This device needs a connection the first time it opens. Check the Wi-Fi or mobile data.

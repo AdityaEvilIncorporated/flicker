@@ -226,7 +226,7 @@ export function CustomerDetails({
 
   if (!validId) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-2xl flex-col lg:mx-0 gap-4">
         <Empty title="Customer not found">This customer address is not valid.</Empty>
       </div>
     );
@@ -236,7 +236,7 @@ export function CustomerDetails({
 
   if (loading) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-2xl flex-col lg:mx-0 gap-4">
         <Loading rows={3} label="Loading customer details" />
       </div>
     );
@@ -244,7 +244,7 @@ export function CustomerDetails({
 
   if (error || !customer) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-2xl flex-col lg:mx-0 gap-4">
         {offline && <OfflineBanner onRetry={() => void load()} />}
         {isNotFoundError(error) ? (
           <Empty title="Customer not found">
@@ -281,12 +281,12 @@ export function CustomerDetails({
   const toggleDisabled = !online || cannotTurnOn;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col lg:mx-0 gap-4">
       {offline && <OfflineBanner onRetry={() => void load()} />}
 
       <section
         aria-labelledby="customer-identity-heading"
-        className="flex flex-col gap-4 rounded-md border border-outline-variant bg-surface-bright p-4"
+        className="flex flex-col gap-4 panel p-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -359,10 +359,7 @@ export function CustomerDetails({
         </div>
       </section>
 
-      <section
-        aria-labelledby="customer-consent-heading"
-        className="flex flex-col gap-4 rounded-md border border-outline-variant bg-surface-bright p-4"
-      >
+      <section aria-labelledby="customer-consent-heading" className="flex flex-col gap-4 panel p-4">
         <div className="flex flex-col gap-1">
           <h2 id="customer-consent-heading" className="text-title text-on-surface">
             Messages
@@ -405,7 +402,7 @@ export function CustomerDetails({
           </p>
         )}
         {!agreed && customer.hasPhone && !hasDeviceOutlet && (
-          <p className="rounded-md border border-secondary bg-secondary-container px-3 py-2 text-caption text-on-secondary-container">
+          <p className="rounded bg-secondary-container px-3 py-2 text-caption text-on-secondary-container">
             To turn on messages, sign in on a restaurant device with your PIN so the outlet is
             recorded. You can still withdraw consent here.
           </p>
@@ -415,7 +412,7 @@ export function CustomerDetails({
       {canDelete && (
         <section
           aria-labelledby="customer-delete-heading"
-          className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4"
+          className="flex flex-col gap-3 panel p-4"
         >
           <h2 id="customer-delete-heading" className="text-title text-on-surface">
             Delete customer

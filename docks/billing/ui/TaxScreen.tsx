@@ -25,7 +25,7 @@ interface Answer {
 export default function TaxScreen({ canChange }: ScreenProps) {
   const { data, error, reload } = useServer<Answer>(`${BILLING_PATH}/tax`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote>No internet. Changing these needs a connection.</OfflineNote>
       {data ? (
         <Settings key={data.rules?.id} {...data} canChange={canChange} reload={reload} />
@@ -139,7 +139,7 @@ function Settings({
   const off = !canChange || !online || busy;
   return (
     <>
-      <div className={`${CARD} *:p-3`}>
+      <div className={`${CARD} *:px-4 *:py-3`}>
         <Pair name="GSTIN" value={<strong>{business.gstin ?? 'Not registered'}</strong>} />
       </div>
       {hasGstin && (
@@ -185,7 +185,7 @@ function Settings({
         error={limitPercent === undefined ? 'Type a whole number from 0 to 100.' : undefined}
         onChange={(e) => change(setLimit)(e.target.value)}
       />
-      <div className={`${CARD} *:px-3`}>
+      <div className={`${CARD} *:px-4`}>
         <Toggle
           label="Round to the nearest rupee"
           checked={round}

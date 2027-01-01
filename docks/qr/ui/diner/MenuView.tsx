@@ -5,7 +5,7 @@ import { priceText, taxWord, type Cart, type DinerMenu } from './data';
 import { ItemSheet } from './ItemSheet';
 
 const CHIP =
-  'inline-flex min-h-touch shrink-0 items-center gap-2 rounded-full border px-4 text-label-lg whitespace-nowrap';
+  'inline-flex min-h-touch shrink-0 items-center gap-2 rounded px-3 text-label-lg whitespace-nowrap';
 
 export function MenuView({
   menu,
@@ -39,7 +39,7 @@ export function MenuView({
   return (
     <>
       {(present.length > 1 || categories.length > 1) && (
-        <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 border-b border-outline-variant bg-surface px-4 py-2">
+        <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-1 bg-surface px-4 py-2">
           {present.length > 1 && (
             <div role="group" aria-label="Diet" className="flex gap-2 overflow-x-auto p-0.5">
               {present.map((diet) => {
@@ -54,9 +54,7 @@ export function MenuView({
                     }
                     className={cx(
                       CHIP,
-                      on
-                        ? 'border-primary bg-primary-container text-on-primary-container'
-                        : 'border-outline-variant bg-surface-bright',
+                      on ? 'bg-inverse-surface text-inverse-on-surface' : 'bg-surface-high',
                     )}
                   >
                     <DietMark diet={diet} silent />
@@ -67,7 +65,7 @@ export function MenuView({
             </div>
           )}
           {categories.length > 1 && (
-            <nav aria-label="Sections" className="flex gap-2 overflow-x-auto p-0.5">
+            <nav aria-label="Sections" className="-mx-3 flex overflow-x-auto p-0.5">
               {categories.map((c) => (
                 <button
                   key={c.categoryId}
@@ -77,7 +75,7 @@ export function MenuView({
                       .getElementById(`category-${c.categoryId}`)
                       ?.scrollIntoView({ block: 'start' })
                   }
-                  className={cx(CHIP, 'border-outline-variant bg-surface-bright')}
+                  className={CHIP}
                 >
                   {c.name}
                 </button>
@@ -98,8 +96,8 @@ export function MenuView({
           aria-label={category.name}
           className="flex scroll-mt-32 flex-col gap-2"
         >
-          <h2 className="break-words text-title">{category.name}</h2>
-          <ul className="flex flex-col gap-2">
+          <h2 className="break-words text-heading">{category.name}</h2>
+          <ul className="panel-rows divide-y divide-outline-variant">
             {category.items.map((item) => (
               // Rows off the screen are not drawn until scrolled to, so a long menu opens quickly.
               <li
@@ -110,7 +108,7 @@ export function MenuView({
                   type="button"
                   onClick={() => setOpen(item.itemId)}
                   className={cx(
-                    'flex w-full items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 text-left',
+                    'flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2',
                     item.soldOut && 'text-on-surface-variant',
                   )}
                 >
@@ -130,12 +128,12 @@ export function MenuView({
                   </span>
                   <span
                     className={cx(
-                      'shrink-0 rounded border px-3 py-2 text-label-lg',
+                      'shrink-0 rounded px-3 py-2 text-label-lg',
                       inCart(item) > 0
-                        ? 'border-primary-container bg-primary-container text-on-primary-container'
+                        ? 'bg-primary-container text-on-primary-container'
                         : item.soldOut || !canAdd
-                          ? 'border-outline-variant'
-                          : 'border-primary text-primary',
+                          ? 'pr-0'
+                          : 'bg-surface-high text-primary',
                     )}
                   >
                     {item.soldOut

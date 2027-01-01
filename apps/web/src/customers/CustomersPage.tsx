@@ -42,7 +42,7 @@ export default function CustomersPage({ hash, permissions, kind }: CustomersPage
           action={
             <a
               href="#/"
-              className="inline-flex min-h-touch w-full items-center justify-center rounded border border-outline bg-surface-bright px-4 py-2 text-label-lg text-on-surface"
+              className="inline-flex min-h-touch w-full items-center justify-center rounded bg-surface-high px-4 py-2 text-label-lg text-on-surface"
             >
               Go home
             </a>

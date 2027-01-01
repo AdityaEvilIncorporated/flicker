@@ -237,6 +237,25 @@ describe('making a bill', () => {
     expect(bill).toMatchObject({ title: 'BILL OF SUPPLY', cgstPaise: 0, taxes: [] });
   });
 
+  test('a restaurant without a GST or an FSSAI number bills, and never charges GST', async () => {
+    const legal = { ...LEGAL, gstin: null, fssai: null };
+    const shop = await world.restaurant({ legal, rules: { ...RULES, regime: 'unregistered' } });
+    const till = await shop.till();
+    const input = await till.input({ totalPaise: 10_000 });
+    const { bill } = await till.ok('/bills', input);
+    expect(bill).toMatchObject({
+      business: { gstin: null, fssai: null },
+      totalPaise: 10_000,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      taxes: [],
+    });
+    await shop.setRules({ regime: 'regular' });
+    expect(await till.refused('/bills', await till.input({ totalPaise: 10_500 }))).toEqual({
+      reason: 'tax_type_mismatch',
+    });
+  });
+
   test('a total other than the one shown is not saved', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();

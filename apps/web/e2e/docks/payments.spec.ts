@@ -98,7 +98,7 @@ test('a cashier takes a split bill in cash and by UPI, and a manager takes one p
   await checked(page, 'cash');
   await button(page, 'Take ₹73.50').click();
   await expect(taken(page)).toContainText('Cash ₹73.50');
-  await expect(taken(page)).toContainText('Kiran · Person 1');
+  await expect(taken(page)).toContainText('Kiran, Person 1');
 
   await button(page, 'Take payment, ₹73.50').click();
   await expect(button(page, 'Person 1, ₹73.50')).toBeHidden();

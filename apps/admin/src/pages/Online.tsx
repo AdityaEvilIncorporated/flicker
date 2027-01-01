@@ -1,7 +1,7 @@
 import { Button, Dialog, Select, TextArea, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
-import { LINK_BUTTON, Panel, Row, Rows } from '../parts';
+import { LINK, Panel, Row, Rows } from '../parts';
 import type { OnlineOrder, OnlinePayments, RestaurantPay } from '../types';
 import { day, paidFor, rupees } from '../words';
 
@@ -90,7 +90,7 @@ export function OnlineRows({
         {shown.map((o) => (
           <Row
             key={o.id}
-            title={`${rupees(o.paise)} · ${
+            title={`${rupees(o.paise)}, ${
               o.status === 'charging'
                 ? 'Being checked'
                 : o.status === 'failed'
@@ -99,14 +99,14 @@ export function OnlineRows({
             }`}
             text={[
               day(o.at),
-              `for ${paidFor(o.setupPaise, o.from, o.to)}`,
+              `For ${paidFor(o.setupPaise, o.from, o.to)}`,
               o.status === 'failed' && reasonText(o.reason),
               o.status === 'failed' && o.kind === 'monthly' && `Try ${o.attempt} of 3`,
               o.reference,
               refundText(o),
             ]
               .filter(Boolean)
-              .join(' · ')}
+              .join('. ')}
             end={
               allowed && mayRefund(o) ? (
                 <Button
@@ -199,20 +199,20 @@ export function Refund(props: {
 }
 
 /** On Home, only when there are any. */
-export function PaymentsThatNeedYou() {
+export function usePaymentRows() {
   const { data } = useLoad<OnlinePayments>('pay');
-  if (data === undefined) return null;
+  if (data === undefined) return [];
   const { failed, ended, paidTwice, failedRefunds } = data;
   const open = (r: { restaurantId: string; restaurant: string }, words: string) => (
     <a
-      className={LINK_BUTTON}
+      className={LINK}
       href={`#/restaurants/${r.restaurantId}/billing`}
       aria-label={`${words}: ${r.restaurant}`}
     >
       {words}
     </a>
   );
-  const rows = [
+  return [
     ...paidTwice.map((p) => (
       <Row
         key={`twice ${p.id}`}
@@ -246,10 +246,4 @@ export function PaymentsThatNeedYou() {
       />
     )),
   ];
-  if (rows.length === 0) return null;
-  return (
-    <Panel title="Payments that need you">
-      <Rows>{rows}</Rows>
-    </Panel>
-  );
 }

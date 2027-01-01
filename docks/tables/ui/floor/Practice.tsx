@@ -45,7 +45,7 @@ export function PracticeTables({
   });
 
   return (
-    <section className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <section className="column flex flex-col gap-3">
       <Header back={back} title="Practice tables" />
       <p>
         Seat a party here, move it and free the table, as on a real evening. These tables are never
@@ -74,7 +74,7 @@ export function PracticeTables({
       {tables.length > 0 && isOn('qr') && !orderingOff && can('docks.manage') && (
         <a
           href={QR_CODE_HREF}
-          className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-label-lg"
+          className="flex min-h-touch items-center justify-center rounded bg-surface-high px-3 text-label-lg"
         >
           Practise an order by QR
         </a>

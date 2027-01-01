@@ -62,7 +62,7 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
           {open.map((party) => (
             <li key={party.orders[0]?.orderId} className={ROW}>
               <span className="min-w-0 grow">
-                <span className="block truncate text-label-lg">{party.label}</span>
+                <span className="block truncate text-title">{party.label}</span>
                 <span className="block text-caption text-on-surface-variant">
                   {itemsText(pieces(party.orders.flatMap((o) => o.lines)))}
                 </span>
@@ -73,7 +73,11 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
                 )}
               </span>
               {mayMake && (
-                <Button onClick={() => make(party)} aria-label={`Make bill for ${party.label}`}>
+                <Button
+                  look="secondary"
+                  onClick={() => make(party)}
+                  aria-label={`Make bill for ${party.label}`}
+                >
                   Make bill
                 </Button>
               )}
@@ -103,7 +107,7 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
           key={billId}
           href={billHref(billId)}
           onClick={putFrom}
-          className={`${ROW} rounded-md border border-outline-variant bg-surface-bright text-primary`}
+          className={`${ROW} panel text-primary`}
         >
           Bill {shortNumber(number)}
         </a>

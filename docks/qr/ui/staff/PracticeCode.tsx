@@ -37,7 +37,7 @@ export function PracticeCode({ tableId }: { tableId: string | undefined }) {
     tableId !== undefined ? '#/d/tables/floor' : me.kind === 'owner' ? '#/setup' : PLACES_HREF;
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={back} title="Practise an order by QR" />
       {orderingOff ? (
         <>
@@ -69,7 +69,7 @@ export function PracticeCode({ tableId }: { tableId: string | undefined }) {
             <a
               key={order.orderId}
               href={`${ORDERS_HREF}/${order.orderId}`}
-              className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-secondary bg-secondary-container px-3 text-on-secondary-container"
+              className="flex min-h-touch items-center justify-between gap-3 rounded bg-secondary-container px-3 text-on-secondary-container"
             >
               <span className="text-label-lg">Order waiting</span>
               <span className="flex items-center gap-1">
