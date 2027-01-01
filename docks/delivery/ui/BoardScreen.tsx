@@ -53,10 +53,14 @@ function Row({ one }: { one: Delivery }) {
     <Line
       href={deliveryHref(one.id)}
       name={titleOf(one)}
-      under={one.address ?? (lines.length > 0 ? linesText(lines) : whenText(one.takenAt))}
+      under={
+        one.address ?? (lines.length > 0 ? linesText(lines) : `Taken ${whenText(one.takenAt)}`)
+      }
       end={
         collectPaise === undefined
-          ? whenText(one.takenAt)
+          ? lines.length > 0 || typeof one.address === 'string'
+            ? whenText(one.takenAt)
+            : undefined
           : collectPaise === 0
             ? 'Paid'
             : `Collect ${rupees(collectPaise)}`
