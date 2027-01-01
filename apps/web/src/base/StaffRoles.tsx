@@ -113,6 +113,7 @@ export function StaffRoles({ person }: { person: Person }) {
             key={open.id}
             member={open}
             actor={person.role}
+            first={empty}
             outlets={outlets}
             onSaved={() => {
               setOpen(undefined);
@@ -128,18 +129,23 @@ export function StaffRoles({ person }: { person: Person }) {
 function MemberForm({
   member,
   actor,
+  first,
   outlets,
   onSaved,
 }: {
   member: Member | { id: string; new: true };
   actor: Role;
+  /** Nobody is there yet: the owner begins with themselves. */
+  first: boolean;
   outlets: readonly Outlet[];
   onSaved: () => void;
 }) {
   const existing = 'new' in member ? undefined : member;
   const allowed = ROLES.filter((r) => canManageRole(actor, r));
   const [name, setName] = useState(existing?.name ?? '');
-  const [role, setRole] = useState<Role>(existing?.role ?? 'waiter');
+  const [role, setRole] = useState<Role>(
+    existing?.role ?? (first && allowed.includes('owner') ? 'owner' : 'waiter'),
+  );
   const [outletId, setOutletId] = useState(existing?.outletId ?? '');
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(existing?.active ?? true);

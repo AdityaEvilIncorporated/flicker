@@ -256,6 +256,24 @@ describe('making a bill', () => {
     });
   });
 
+  test('the setup list asks for the tax until bills can be made', async () => {
+    const legal = { ...LEGAL, gstin: null };
+    const shop = await world.restaurant({ legal, rules: null });
+    const steps = () =>
+      world.get().dataDb.withTenant({ tenantId: shop.tenantId }, async (tx) => {
+        const session = { tenantId: shop.tenantId };
+        return world.dock.setup?.steps({ tx, session, states: { billing: 'on' } });
+      });
+    expect(await steps()).toMatchObject([{ screen: 'tax', done: false }]);
+    const till = await shop.till();
+    // The till asked for its numbers, which copies the details. They have no GSTIN.
+    await till.input({ totalPaise: 10_000 });
+    await shop.setRules({ regime: 'regular' });
+    expect(await steps()).toMatchObject([{ done: false }]);
+    await shop.setRules({ regime: 'unregistered' });
+    expect(await steps()).toMatchObject([{ done: true }]);
+  });
+
   test('a total other than the one shown is not saved', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();

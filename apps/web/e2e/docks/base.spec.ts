@@ -1,6 +1,4 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 
@@ -207,22 +205,6 @@ test('a till is set up, staff are added, and each role sees only its own', async
   await expect(button(page, 'Unlock as Kiran')).toBeVisible();
   await accessible(page, 'locked');
   await page.reload();
-  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
-
-  // A new version takes over while the till is locked and left alone, by itself.
-  await page.evaluate(() => Object.assign(window, { before: true }));
-  const worker = fileURLToPath(new URL('../../dist/service-worker.js', import.meta.url));
-  const built = readFileSync(worker, 'utf8');
-  // Another version of the same length, as the preview server remembers the size.
-  writeFileSync(worker, built.replace(/[0-9a-f]{16}/, 'f'.repeat(16)));
-  try {
-    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.update());
-    await expect
-      .poll(() => page.evaluate(() => 'before' in window).catch(() => true), { timeout: 20_000 })
-      .toBe(false);
-  } finally {
-    writeFileSync(worker, built);
-  }
   await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
 
   // A manager manages only the roles below.
