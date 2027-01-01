@@ -1,0 +1,131 @@
+import { ordersCalls, type OrderLineView, type OrderView } from '@flicker/schemas';
+import { businessDate } from '@flicker/money';
+import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
+import { tellScreens } from '@flicker/station/live';
+import { and, eq, inArray } from 'drizzle-orm';
+import * as t from '../db/schema';
+import { deliveryManifest } from '../manifest';
+import { addStep, deliveryOf, findDelivery, linesOf, lockDeliveries, type Act } from './store';
+
+const cut = (text: string, most: number) => text.slice(0, most);
+
+function lineOf(line: OrderLineView) {
+  const choices = line.choices.map((one) =>
+    one.count === 1 ? one.name : `${one.count} ${one.name}`,
+  );
+  const details = [...choices, ...(line.note === null ? [] : [line.note])].join(', ');
+  const variant = line.variantName === null ? '' : `, ${line.variantName}`;
+  return {
+    name: cut(`${line.name}${variant}`, 300),
+    details: details === '' ? null : cut(details, 2_000),
+    unit: line.amount.unit,
+    quantity: line.amount.unit === 'piece' ? line.amount.count : line.amount.grams,
+  };
+}
+
+/**
+ * Brings a delivery up to date with its order. It reads the order as it is now, so messages may come
+ * late, twice or in any order. With `mayBegin` false nothing new is put in the log.
+ */
+export async function followOrder(
+  act: Omit<Act, 'log'>,
+  order: OrderView,
+  mayBegin = true,
+): Promise<void> {
+  if (order.channel !== 'delivery' || order.practice === true) return;
+  // Nobody has said yes to it yet.
+  if (order.stage === 'draft' || order.stage === 'waiting') return;
+  const { tx, session, at } = act;
+  const { tenantId } = session;
+  const whole: Act = { ...act, log: () => Promise.resolve() };
+  await lockDeliveries(act);
+  const id = order.orderId;
+  const isCancelled = (line: OrderLineView) =>
+    line.cancelled !== null || order.stage === 'cancelled';
+  const now = {
+    totalPaise: order.totalPaise,
+    orderPaid: order.markedPaid && order.totalPaise > 0,
+    orderLabel: order.token,
+  };
+  const before = await findDelivery(act, id);
+  if (before === undefined) {
+    // It was cancelled before anybody heard of it.
+    if (!mayBegin || order.lines.every(isCancelled)) return;
+    const takenAt = new Date(order.placedAt);
+    await tx.insert(t.deliveries).values({
+      ...{ tenantId, id, orderId: id, ...now, takenAt, day: businessDate(takenAt) },
+    });
+  } else {
+    await tx
+      .update(t.deliveries)
+      .set(now)
+      .where(and(eq(t.deliveries.tenantId, tenantId), eq(t.deliveries.id, id)));
+  }
+
+  const l = t.lines;
+  const known = new Map(((await linesOf(act, [id])).get(id) ?? []).map((one) => [one.id, one]));
+  const fresh = order.lines.filter((one) => !known.has(one.lineId));
+  if (fresh.length > 0) {
+    await tx.insert(l).values(
+      fresh.map((line, n) => ({
+        ...{ tenantId, id: line.lineId, deliveryId: id, position: known.size + n },
+        ...{ ...lineOf(line), cancelledAt: isCancelled(line) ? at : null },
+      })),
+    );
+  }
+  const gone = order.lines.filter(
+    (one) => isCancelled(one) && known.get(one.lineId)?.cancelledAt === null,
+  );
+  if (gone.length > 0) {
+    await tx
+      .update(l)
+      .set({ cancelledAt: at })
+      .where(
+        and(
+          eq(l.tenantId, tenantId),
+          inArray(
+            l.id,
+            gone.map((one) => one.lineId),
+          ),
+        ),
+      );
+  }
+  const delivery = await deliveryOf(act, id);
+  // One that has left is for people to bring back.
+  if (order.lines.every(isCancelled) && (delivery.stage === 'new' || delivery.stage === 'packed')) {
+    await addStep(whole, delivery, 'cancelled', { reason: 'in_orders' });
+  }
+  tellScreens(session, deliveryManifest, id);
+}
+
+export function createDeliveryConsumer(now: () => Date = () => new Date()) {
+  const follow = async ({
+    tx,
+    session,
+    event,
+    callDock,
+    mayBegin,
+  }: EventHandlerContext): Promise<void> => {
+    const answer = await callDock('orders', ordersCalls).readOrder({ orderId: event.recordId });
+    // Thrown, so that it is tried again. An order must not go missing without a trace.
+    if (!answer.ok) throw new Error(`Orders did not show the order: ${answer.refusal.reason}`);
+    await followOrder(
+      {
+        ...{ tx, session, changeId: event.id, at: now() },
+        ...{ staffId: null, deviceId: null, offline: false },
+      },
+      answer.value,
+      mayBegin,
+    );
+  };
+  return defineEventConsumer(deliveryManifest, {
+    'orders.order.accepted': follow,
+    'orders.order.lines_added': follow,
+    'orders.order.line_cancelled': follow,
+    'orders.order.cancelled': follow,
+    'orders.order.marked_paid': follow,
+  });
+}
+
+/** Pass it to the server beside the dock. */
+export const deliveryConsumer = createDeliveryConsumer();

@@ -44,6 +44,8 @@ export interface OrderDay {
   readonly amountPaise: number;
 }
 
+/** More days than this, and the drawers are left out: Shifts lists them one by one. */
+export const DRAWER_DAYS = 92;
 export interface Drawers {
   readonly closed: number;
   /** All differences together: below 0 when cash was missing. */
@@ -72,6 +74,8 @@ export interface Summary extends Span {
   } | null;
   readonly paid: readonly Method[] | null;
   readonly drawers: Drawers | null;
+  /** True for more than `DRAWER_DAYS`, while Shifts is on. */
+  readonly drawersLeftOut: boolean;
   readonly missing: Missing;
 }
 

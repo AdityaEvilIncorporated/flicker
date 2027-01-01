@@ -36,7 +36,8 @@ function typedPrice(lines: readonly Line[], docks: Readonly<Record<string, boole
 
 function orderTitle({ token, place, phone, channel }: OfflineOrder): string {
   if (place) return `Order for ${place.name}`;
-  const kind = phone ? 'Phone' : channel === 'dine_in' ? 'Counter' : 'Parcel';
+  const named = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
+  const kind = phone ? 'Phone' : named;
   return token ? `${kind} order ${token.letter}-${token.number}` : `${kind} order`;
 }
 

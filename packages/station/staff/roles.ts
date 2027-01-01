@@ -9,7 +9,15 @@ export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] 
 // meals.correct: a second meal at one time of day, a meal taken back, or a meal plan ended early.
 // stock.count: count what is in the store room and say what was thrown away, without prices.
 // orders.past: finished orders, which together are the day's sales.
-const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark', 'stock.count'] as const;
+// deliveries.pack: what goes in, without customers or money. deliveries.carry: the runs given to them,
+// with address and phone until they end. deliveries.manage: the whole log, and riders' cash.
+const KITCHEN = [
+  'kitchen.tickets',
+  'kitchen.status',
+  'stock.mark',
+  'stock.count',
+  'deliveries.pack',
+] as const;
 const WAITER = [
   'orders.take',
   'tables.serve',
@@ -17,6 +25,8 @@ const WAITER = [
   'payments.collect',
   'waitlist.keep',
   'stock.mark',
+  'deliveries.pack',
+  'deliveries.carry',
 ] as const;
 const CASHIER = [
   'orders.take',
@@ -28,6 +38,9 @@ const CASHIER = [
   'waitlist.keep',
   'customers.use',
   'customers.phone',
+  'deliveries.pack',
+  'deliveries.carry',
+  'deliveries.manage',
 ] as const;
 
 /** What a manager's PIN can approve for someone who may not do it alone. */
@@ -40,6 +53,7 @@ export const APPROVABLE = [
   'tables.close_unpaid',
   'cash.adjust',
   'stamps.take_back',
+  'credit.over_limit',
   'meals.correct',
 ] as const;
 export type ApprovalAction = (typeof APPROVABLE)[number];
@@ -56,6 +70,7 @@ const MANAGER = [
   'devices.manage',
   'docks.manage',
   'reports.view',
+  'accounts.manage',
   'customers.delete',
 ] as const;
 const OWNER = [...MANAGER, 'subscription.manage'] as const;

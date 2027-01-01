@@ -6,6 +6,7 @@ import { and, asc, eq, exists, inArray, isNull } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
 import { payablePaise, refundedPaise, withContents, type Act } from './store';
+import { readTaxPapers } from './papers';
 import {
   listBillChanges,
   sumBillChanges,
@@ -169,6 +170,13 @@ export const billingOffer = answerCalls(billingCalls)({
     answer: async ({ tx, session }, span) => ({
       ok: true,
       value: { rows: await sumTaxes(tx, session, span) },
+    }),
+  },
+  readTaxPapers: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, { month }) => ({
+      ok: true,
+      value: await readTaxPapers(tx, session, month),
     }),
   },
   sumBillItems: {
