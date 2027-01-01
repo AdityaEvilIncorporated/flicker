@@ -3,6 +3,7 @@ import {
   holdCallsWhile,
   keepConnected,
   onServerNews,
+  replacePage,
   saveOnlyIn,
   ServerError,
   type DockSwitch,
@@ -272,7 +273,7 @@ export function useSession() {
       const next = await load(background).finally(() => (asking.current -= 1));
       // Signed in, but the restaurant is not open yet: show the request, and ask for no code.
       if (next.kind === 'signed_out' && !background && (await hasRequest())) {
-        if (mine === asked.current && !isHeld()) window.location.replace('#signup');
+        if (mine === asked.current && !isHeld()) replacePage('#signup');
         return;
       }
       if (mine !== asked.current || isHeld()) return;
