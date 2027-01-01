@@ -69,8 +69,9 @@ export function PaymentSheet({
         <Pick label="Paid by" value={way} options={WAY_LIST} onChange={setWay} />
         {way === 'cash' && (
           <Hint>
-            This is not added to the cash in the drawer. If you count it in Shifts, write it there
-            too.
+            {day === today
+              ? 'If Payments and Shifts are on, the drawer counts it by itself. Do not add it there again.'
+              : 'It is not added to the drawer of today, because it moved on another day.'}
           </Hint>
         )}
         <Field
