@@ -425,6 +425,10 @@
   @media (width >= 64rem) and (hover: hover) and (pointer: fine) {
     display: inline-flex;
   }
+  /* Not text of the button, so its words stay what they were. */
+  &::before {
+    content: attr(data-cap);
+  }
   [data-no-letter-keys] &[data-letter] {
     display: none;
   }

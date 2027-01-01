@@ -4,8 +4,11 @@ import { capOf, isLetter } from './key-names';
 export function KeyCap({ keys }: { keys: string }) {
   const [first = ''] = keys.split(' ');
   return (
-    <kbd aria-hidden className="keycap" data-letter={isLetter(first) ? '' : undefined}>
-      {capOf(keys)}
-    </kbd>
+    <kbd
+      aria-hidden
+      className="keycap"
+      data-cap={capOf(keys)}
+      data-letter={isLetter(first) ? '' : undefined}
+    />
   );
 }
