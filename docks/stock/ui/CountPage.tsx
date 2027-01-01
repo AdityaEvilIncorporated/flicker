@@ -113,7 +113,7 @@ export function CountPage({
                 <span className="block text-label-lg break-words">{one.name}</span>
                 <span id={`count-${one.id}`} className="block text-caption text-on-surface-variant">
                   {isWrong
-                    ? 'This is no amount'
+                    ? 'Type a number, such as 2.5'
                     : amount !== undefined
                       ? differenceText(one, amount)
                       : one.countedAt === null

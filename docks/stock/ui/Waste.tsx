@@ -87,7 +87,7 @@ export function WastePage({
             maxLength={14}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            {...(text.trim() !== '' && !amount ? { error: 'This is no amount' } : {})}
+            {...(text.trim() !== '' && !amount ? { error: 'Type a number, such as 2.5' } : {})}
           />
           {small !== item.unit && (
             <Pick

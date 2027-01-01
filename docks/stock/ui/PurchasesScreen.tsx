@@ -477,7 +477,9 @@ function LineForm({
             maxLength={14}
             value={amountTyped}
             onChange={(e) => setAmount(e.target.value)}
-            {...(amountTyped.trim() !== '' && !amount ? { error: 'This is no amount' } : {})}
+            {...(amountTyped.trim() !== '' && !amount
+              ? { error: 'Type a number, such as 2.5' }
+              : {})}
           />
           <Field
             label="Price for all of it"
@@ -488,7 +490,7 @@ function LineForm({
             value={priceTyped}
             onChange={(e) => setPrice(e.target.value)}
             {...(priceTyped.trim() !== '' && pricePaise === undefined
-              ? { error: 'This is no price' }
+              ? { error: 'Type a price, such as 120' }
               : {})}
           />
         </div>

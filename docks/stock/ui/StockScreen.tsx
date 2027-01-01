@@ -120,13 +120,15 @@ function List({
             </div>
           )}
           <div className="flex flex-col gap-3">
-            <Field
-              label="Find an item"
-              type="search"
-              prefix={<Search aria-hidden className="size-5" />}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            {items.length > 8 && (
+              <Field
+                label="Find an item"
+                type="search"
+                prefix={<Search aria-hidden className="size-5" />}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            )}
             <Pick
               label="Show"
               value={show}

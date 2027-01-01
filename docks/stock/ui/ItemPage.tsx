@@ -75,7 +75,7 @@ function ItemFields({
         maxLength={14}
         value={typed.low}
         onChange={(e) => onChange({ ...typed, low: e.target.value })}
-        {...(wrong ? { error: 'This is no amount' } : {})}
+        {...(wrong ? { error: 'Type a number, such as 2.5' } : {})}
       />
     </>
   );
@@ -115,7 +115,7 @@ export function NewItem() {
         maxLength={14}
         value={now}
         onChange={(e) => setNow(e.target.value)}
-        {...(amount === undefined ? { error: 'This is no amount' } : {})}
+        {...(amount === undefined ? { error: 'Type a number, such as 2.5' } : {})}
       />
       <Problem text={problem} />
       <NeedsInternet />
