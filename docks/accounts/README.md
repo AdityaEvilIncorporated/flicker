@@ -17,6 +17,7 @@ Works alone: expenses and what customers owe are typed in. Sales and the GST fil
 - Changes of accounts take turns, so that two tills cannot pass a limit together
 - When a bill becomes less, the account goes down before any money is given back. If the customer paid since, the account goes below zero
 - A customer pays at most what they owe. Money in advance would need rules of its own
+- With several outlets, expenses and money taken from the drawer belong to one. What customers owe is one sum for all of them, and the accountant's files cover the whole restaurant
 - Deleting a customer empties the notes on their account. What they owe stays, without a name
 
 ## While it is off

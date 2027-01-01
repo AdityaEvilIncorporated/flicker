@@ -17,6 +17,7 @@ Works alone: orders are typed in. With Orders, every delivery order taken there 
 - A delivery from Orders is cancelled in Orders. Only one that came back can be cancelled here
 - A payout is compared by order number. Missing, extra and different are shown, and nothing is corrected. A cancelled order counts as 0. Removing a payout hides it
 - The columns of a payout file are guessed from its headings, and a person can choose others. It was never tried with a real app's file
+- With several outlets, each has its own deliveries, hand-overs and payouts
 
 ## Customers
 
