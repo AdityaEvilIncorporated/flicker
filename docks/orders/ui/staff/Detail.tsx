@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { StatusLink } from '../preorders/links';
 import {
   CARD,
-  FOOT,
   ForGuests,
   Header,
   Notes,
@@ -109,9 +108,9 @@ export function Detail({
         back={OPEN_HREF}
         title={orderTitle(order)}
         action={
-          <span className="flex items-center gap-1">
-            <Refresh onClick={() => reload()} />
+          <span className="flex grow items-center justify-between gap-1 lg:grow-0">
             <StageChip order={order} />
+            <Refresh onClick={() => reload()} />
           </span>
         }
       />
@@ -121,9 +120,9 @@ export function Detail({
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
           {clockText(order.placedAt)}
-          {order.token && place === null ? ` · token ${order.token}` : ''}
-          {order.pickupAt ? ` · pickup ${clockText(order.pickupAt)}` : ''}
-          {order.remindAt && stage === 'draft' ? ` · remind ${clockText(order.remindAt)}` : ''}
+          {order.token && place === null ? `, token ${order.token}` : ''}
+          {order.pickupAt ? `, pickup ${clockText(order.pickupAt)}` : ''}
+          {order.remindAt && stage === 'draft' ? `, remind ${clockText(order.remindAt)}` : ''}
         </span>
         <span>{order.markedPaid ? paidText(order.paidMethods) : 'Not paid'}</span>
       </div>
@@ -131,7 +130,7 @@ export function Detail({
       {guestName && <p>Name given with the order: {guestName}</p>}
       <ul aria-label="Lines" className={CARD}>
         {order.lines.map((l) => (
-          <li key={l.lineId} className="flex min-h-14 items-center gap-3 px-3 py-2">
+          <li key={l.lineId} className="flex min-h-14 items-center gap-3 px-4 py-2">
             <span
               className={`min-w-0 grow ${l.cancelled ? 'text-on-surface-variant line-through' : ''}`}
             >
@@ -151,7 +150,7 @@ export function Detail({
               <a
                 href={`${orderHref(orderId)}/cancel/${l.lineId}`}
                 aria-label={`Cancel ${l.name}`}
-                className="grid size-touch shrink-0 place-items-center text-error"
+                className="-mr-3 grid size-touch shrink-0 place-items-center text-on-surface-variant"
               >
                 <X aria-hidden className="size-5" />
               </a>
@@ -159,11 +158,11 @@ export function Detail({
           </li>
         ))}
       </ul>
-      <p className="flex justify-between text-title">
+      <p className="flex items-baseline justify-between text-title">
         <span>
           Total <span className="text-body text-on-surface-variant">before any added tax</span>
         </span>
-        <span>{rupees(order.totalPaise)}</span>
+        <span className="figure text-display">{rupees(order.totalPaise)}</span>
       </p>
       {order.markedPaidPaise > 0 && due !== 0 && (
         <p>
@@ -196,21 +195,23 @@ export function Detail({
                 Mark {rupees(due)} as paid
               </Button>
             )}
-          {takes && (stage === 'accepted' || stage === 'preparing') && (
-            <Button look="secondary" busy={busy} onClick={() => toStage('ready')}>
-              Mark ready
-            </Button>
-          )}
-          {takes && (stage === 'accepted' || stage === 'preparing' || stage === 'ready') && (
-            <Button
-              look="secondary"
-              busy={busy}
-              disabled={unpaidFirst}
-              onClick={() => toStage(place ? 'served' : 'collected')}
-            >
-              {place ? 'Mark served' : 'Hand over'}
-            </Button>
-          )}
+          <div className="flex gap-2 *:grow">
+            {takes && (stage === 'accepted' || stage === 'preparing') && (
+              <Button look="secondary" busy={busy} onClick={() => toStage('ready')}>
+                Mark ready
+              </Button>
+            )}
+            {takes && (stage === 'accepted' || stage === 'preparing' || stage === 'ready') && (
+              <Button
+                look="secondary"
+                busy={busy}
+                disabled={unpaidFirst}
+                onClick={() => toStage(place ? 'served' : 'collected')}
+              >
+                {place ? 'Mark served' : 'Hand over'}
+              </Button>
+            )}
+          </div>
           {takes && stage === 'ready' && (
             <Button look="quiet" busy={busy} onClick={() => toStage('preparing')}>
               Back to preparing
@@ -221,7 +222,7 @@ export function Detail({
           )}
           {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
           {takes && open && isSettled(order) && <Reason>{SETTLED}</Reason>}
-          <div className={FOOT}>
+          <div className="flex gap-2 *:grow">
             {takes && open && canChange && !isSettled(order) && (
               <Button
                 block
@@ -234,7 +235,8 @@ export function Detail({
             {takes && open && (
               <Button
                 block
-                look="secondary"
+                look="quiet"
+                className="text-error!"
                 disabled={!cancels}
                 onClick={() => (window.location.hash = `${orderHref(orderId)}/cancel/all`)}
               >

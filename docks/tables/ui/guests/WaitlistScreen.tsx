@@ -88,7 +88,7 @@ function List({
         {me.book && (
           <a
             href={BOOKINGS_HREF}
-            className="flex min-h-touch items-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+            className="flex min-h-touch items-center gap-2 rounded bg-surface-high px-3 text-label-lg"
           >
             <CalendarDays aria-hidden className="size-5" />
             Bookings
@@ -113,10 +113,7 @@ function List({
           const table = suggested.get(guest.guestId);
           const shown = open === guest.guestId || table !== undefined;
           return (
-            <li
-              key={guest.guestId}
-              className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
-            >
+            <li key={guest.guestId} className="flex flex-col gap-2 panel p-3">
               <button
                 type="button"
                 aria-expanded={shown}
@@ -125,12 +122,12 @@ function List({
               >
                 <span className="min-w-0">
                   <span className="block text-title">
-                    {guestName(guest)} · {guestsText(guest.guests)}
+                    {guestName(guest)}, {guestsText(guest.guests)}
                   </span>
                   <span className="block text-on-surface-variant">
                     Waiting {since(guest.arrivedAt ?? '', now)}
-                    {guest.bookedFor !== null && ` · Booked ${clock(guest.bookedFor)}`}
-                    {guest.note !== null && ` · ${guest.note}`}
+                    {guest.bookedFor !== null && `, Booked ${clock(guest.bookedFor)}`}
+                    {guest.note !== null && `, ${guest.note}`}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1 text-label">

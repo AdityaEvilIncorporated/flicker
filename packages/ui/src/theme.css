@@ -340,6 +340,48 @@
   }
 }
 
+/* A bill, torn off the roll. */
+@utility paper {
+  background: var(--ui-surface-bright);
+  @media screen {
+    --tooth: 0.625rem;
+    mask:
+      conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom center /
+        var(--tooth) calc(var(--tooth) / 2) repeat-x,
+      linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat;
+  }
+}
+
+/* One column of work. It starts under the page's name on a wide screen. */
+@utility column {
+  width: 100%;
+  max-width: 34rem;
+  margin-inline: auto;
+  @media (width >= 64rem) {
+    margin-inline: 0;
+  }
+}
+
+/* The main buttons, in reach above the bottom bar while the page scrolls. */
+@utility footbar {
+  position: sticky;
+  bottom: calc(3.5rem + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline: -1rem;
+  background: var(--ui-surface);
+  padding: 0.75rem 1rem;
+  & > button {
+    flex: 1;
+    width: auto;
+  }
+  @media (width >= 64rem) {
+    bottom: 0;
+  }
+}
+
 /* Large figures and names, such as a table's or a token. */
 @utility figure {
   font-family: var(--font-narrow);

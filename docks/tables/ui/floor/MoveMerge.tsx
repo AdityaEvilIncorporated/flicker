@@ -85,7 +85,7 @@ const freeChoices = (tables: readonly Table[]): Choice[] =>
     .map((t) => ({
       id: t.id,
       title: t.name,
-      note: [freeLine(t), t.sectionName].filter(Boolean).join(' · '),
+      note: [freeLine(t), t.sectionName].filter(Boolean).join(', '),
       state: t.state,
     }));
 
@@ -137,7 +137,7 @@ export function JoinTables({ floor: all, party, canSave, reload }: CardProps) {
       title: tableNames(s),
       note: [partyLine(s), s.owedPaise === null ? undefined : rupees(s.owedPaise)]
         .filter(Boolean)
-        .join(' · '),
+        .join(', '),
       state: s.state,
     }));
   const choices = [...parties, ...freeChoices(floor.tables)];
@@ -193,7 +193,7 @@ export function JoinTables({ floor: all, party, canSave, reload }: CardProps) {
         />
       )}
       {total !== undefined && (
-        <p className="flex justify-between gap-2 rounded-md border border-outline-variant bg-surface-bright p-3">
+        <p className="flex justify-between gap-2 panel p-3">
           <span>Together, before any added tax</span>
           <span className="text-title">{rupees(total)}</span>
         </p>

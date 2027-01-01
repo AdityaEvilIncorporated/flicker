@@ -1,10 +1,10 @@
 import { COMPOSITION_NOTE } from '@flicker/money';
 import type { ReactNode } from 'react';
-import { CARD, Pair } from './common';
+import { Pair } from './common';
 import { clockText, dayText, exact, lineText, rupees, type Bill } from './model';
 import { taxLines } from './taxes';
 
-const BLOCK = 'flex flex-col gap-1 p-3';
+const BLOCK = 'flex flex-col gap-1 px-4 py-3';
 
 export function Items({ bill }: { bill: Pick<Bill, 'lines'> }) {
   return (
@@ -75,12 +75,12 @@ export function Sums({ bill, totalName = 'Total' }: { bill: Bill; totalName?: st
 }
 
 export const Seller = ({ business }: Pick<Bill, 'business'>) => (
-  <div className="p-3">
-    <p className="text-title">{business.name}</p>
+  <div className="px-4 py-3">
+    <p className="text-heading">{business.name}</p>
     <p className="text-caption break-words text-on-surface-variant">
       {business.legalName}, {business.address}
       <br />
-      {business.gstin && `GSTIN ${business.gstin} · `}FSSAI {business.fssai}
+      {business.gstin && `GSTIN ${business.gstin}, `}FSSAI {business.fssai}
     </p>
   </div>
 );
@@ -88,7 +88,7 @@ export const Seller = ({ business }: Pick<Bill, 'business'>) => (
 /** The guest's business, on a bill and its credit notes. */
 export const BilledTo = ({ buyer }: { buyer: Bill['buyer'] | undefined }) =>
   buyer && (
-    <div className="p-3">
+    <div className="px-4 py-3">
       <p className="text-caption text-on-surface-variant">Billed to</p>
       <p className="break-words">{buyer.name}</p>
       <p className="text-caption break-words text-on-surface-variant">
@@ -102,7 +102,10 @@ export const BilledTo = ({ buyer }: { buyer: Bill['buyer'] | undefined }) =>
 /** The bill as the guest gets it. */
 export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) {
   return (
-    <section aria-label={`Bill ${bill.number}`} className={CARD}>
+    <section
+      aria-label={`Bill ${bill.number}`}
+      className="paper divide-y divide-outline-variant pb-3 print:pb-0"
+    >
       <Seller business={bill.business} />
       <div className={BLOCK}>
         <Pair
@@ -122,7 +125,7 @@ export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) 
       <Items bill={bill} />
       <Sums bill={bill} />
       {bill.regime === 'composition' && (
-        <p className="p-3 text-caption text-on-surface-variant">{COMPOSITION_NOTE}</p>
+        <p className="px-4 py-3 text-caption text-on-surface-variant">{COMPOSITION_NOTE}</p>
       )}
       {children}
     </section>

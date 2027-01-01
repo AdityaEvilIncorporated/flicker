@@ -428,7 +428,7 @@ export function PaymentList({ payments }: Pick<Pay, 'payments'>) {
           <LinkRow
             key={p.id}
             href={`#/settings/plan/receipt/${p.id}`}
-            title={`${rupees(p.paise)} · ${stateText(p)}`}
+            title={`${rupees(p.paise)}, ${stateText(p)}`}
             note={`${dayText(p.at)}, for ${forText(p)}`}
           />
         ))}

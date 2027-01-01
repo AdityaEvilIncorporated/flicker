@@ -162,14 +162,14 @@ export function OrderView({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={ORDERS_HREF} title={waiting ? 'New QR order' : 'QR order'} />
       <Stale error={error} />
       {order.practice && <PracticeNote>Not a real order, and never counted.</PracticeNote>}
       {editing && !waiting && !takesMore && (
         <Warning>This order is no longer open. Your changes were not saved.</Warning>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-bright p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 panel p-3">
         <span className="text-title">{order.placeName}</span>
         {waiting ? (
           <WaitingChip since={order.sentAt} now={now} />
@@ -211,7 +211,7 @@ export function OrderView({
       {asked && (
         <section
           aria-label="Waiting for the guests"
-          className="flex flex-col gap-3 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+          className="flex flex-col gap-3 rounded bg-secondary-container p-3 text-on-secondary-container"
         >
           <p className="text-title">Waiting for the guests to say OK</p>
           {asked.reason !== null && <p className="break-words">“{asked.reason}”</p>}
@@ -253,10 +253,7 @@ export function OrderView({
         </section>
       )}
       {!asked && last?.status === 'declined' && (waiting || takesMore) && (
-        <p
-          role="status"
-          className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
-        >
+        <p role="status" className="rounded bg-secondary-container p-3 text-on-secondary-container">
           The guests said no to your change. The order is as they sent it.
         </p>
       )}
@@ -373,9 +370,9 @@ export function OrderView({
 
 function Lines({ order }: { order: Order }) {
   return (
-    <dl className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+    <dl className="panel-rows divide-y divide-outline-variant">
       {liveLines(order).map((line) => (
-        <div key={line.lineId} className="flex justify-between gap-3 p-3">
+        <div key={line.lineId} className="flex justify-between gap-3 px-4 py-3">
           <dt className="min-w-0">
             {amountText(line.amount)} {lineTitle(line)}
             {[choiceText(line), line.note ?? ''].map(
@@ -391,7 +388,7 @@ function Lines({ order }: { order: Order }) {
         </div>
       ))}
       {order.note !== null && (
-        <div className="flex justify-between gap-3 p-3">
+        <div className="flex justify-between gap-3 px-4 py-3">
           <dt className="shrink-0 text-on-surface-variant">Note from table</dt>
           <dd className="min-w-0 text-right">{order.note}</dd>
         </div>

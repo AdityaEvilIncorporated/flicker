@@ -169,7 +169,7 @@ export default function Send() {
             <li key={record.id}>
               <Checkbox
                 label={view.title}
-                hint={hint.filter(Boolean).join(' · ')}
+                hint={hint.filter(Boolean).join(', ')}
                 checked={ticked.has(record.id)}
                 onChange={(on) => {
                   const next = new Set(ticked);
