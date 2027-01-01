@@ -729,6 +729,10 @@ describe('every route', () => {
     'GET /api/health/faults',
     'GET /api/health/logs',
     'GET /api/public/:code',
+    // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
+    'GET /api/public/:code/docks/games/cards/:card',
+    'GET /api/public/:code/docks/games/guests/:guest',
+    'GET /api/public/:code/docks/games/invites/:invite',
     // The menu behind a printed code, and the photos on it (T-040).
     'GET /api/public/:code/docks/menu',
     // The logo, cover photo and colours, for other features' diner pages (T-078).
@@ -741,10 +745,6 @@ describe('every route', () => {
     'GET /api/public/:code/docks/qr/place',
     // The points of the one guest whose code is held, without anything about who it is (T-121).
     'GET /api/public/:code/docks/rewards/guests/:guest',
-    // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
-    'GET /api/public/:code/docks/games/cards/:card',
-    'GET /api/public/:code/docks/games/guests/:guest',
-    'GET /api/public/:code/docks/games/invites/:invite',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
     // Says only that something on the public menu changed: proved in live.test.ts.
