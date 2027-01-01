@@ -136,9 +136,11 @@ export const DinerDocksProvider = DinerDocksContext.Provider;
 export function DinerSlot({
   name,
   context = {},
+  onPick,
 }: {
   name: string;
   context?: Readonly<Record<string, string>>;
+  onPick?: (picked: unknown) => void;
 }) {
   return useContext(DinerDocksContext).flatMap(({ id, parts = [] }) =>
     parts
@@ -149,7 +151,7 @@ export function DinerSlot({
           <Contain key={`${id}-${i}`} fallback={null}>
             <Suspense fallback={null}>
               <DockLiveScope dockId={id}>
-                <Part context={context} canChange />
+                <Part context={context} canChange {...(onPick === undefined ? {} : { onPick })} />
               </DockLiveScope>
             </Suspense>
           </Contain>

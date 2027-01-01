@@ -1,8 +1,9 @@
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
-import type { BillingCalls, BillSummary, OrdersCalls } from '@flicker/schemas';
+import type { BillingCalls, BillSummary, OrdersCalls, QrCalls } from '@flicker/schemas';
 import type { recordActivity } from '@flicker/station/activity';
 import { sendEvent } from '@flicker/station/events';
+import { tellVisits } from '@flicker/station/live';
 import { and, asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { paymentsManifest } from '../manifest';
@@ -36,10 +37,11 @@ export interface Act {
   readonly offline: boolean;
   readonly billing: BillingCalls;
   readonly orders: OrdersCalls;
+  readonly qr: QrCalls;
   readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
 }
 /** What the server's own work and events have. */
-export type Work = Pick<Act, 'tx' | 'session' | 'billing' | 'orders' | 'changeId'>;
+export type Work = Pick<Act, 'tx' | 'session' | 'billing' | 'orders' | 'qr' | 'changeId'>;
 
 export const indiaDay = (at: Date): string => businessDate(at);
 
@@ -137,6 +139,16 @@ export const duePaise = (bill: BillSummary | undefined, { paidPaise }: Money): n
 export const overPaise = (bill: BillSummary | undefined, money: Money): number =>
   Math.max(0, Math.min(money.paidPaise - owedOn(bill) - money.accountPaise, money.moneyPaise));
 
+/** The phones of the guests who have this bill look again. They hear only that, and ask for themselves. */
+export async function tellTable(
+  { session, qr }: Pick<Work, 'session' | 'qr'>,
+  bill: BillSummary | undefined,
+): Promise<void> {
+  if (bill === undefined || bill.orderIds.length === 0) return;
+  const phones = await qr.listPhones({ orderIds: bill.orderIds });
+  if (phones.ok) tellVisits(session, paymentsManifest, bill.billId, phones.value.visitIds);
+}
+
 /** What Orders was told about a bill: how much of each order is paid, and the marks that say so. */
 type Settled = Pick<typeof t.bills.$inferSelect, 'settled' | 'marks'>;
 
@@ -233,6 +245,7 @@ export async function refresh(work: Work, group: Group): Promise<Money> {
       changeId: work.changeId,
     });
   }
+  await tellTable(work, bill);
   return money;
 }
 
@@ -241,7 +254,7 @@ export async function bringTogether(work: Work, billId: string, group: Group): P
   if (billId === group.id) return;
   const { tenantId } = work.session;
   await lockGroup(work, billId);
-  for (const table of [t.payments, t.returns, t.accounts]) {
+  for (const table of [t.payments, t.returns, t.accounts, t.claims]) {
     await work.tx
       .update(table)
       .set({ groupId: group.id })

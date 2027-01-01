@@ -9,6 +9,7 @@ import type { AuthService, AuthSessionInfo } from '@flicker/station/auth';
 import { createStaffService } from '@flicker/station/staff';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { createDinerService } from '@flicker/station/public';
 import { createApp } from '../src/app';
 import {
   CAFE,
@@ -344,6 +345,7 @@ export async function makeTestCafe(options: Options): Promise<Done> {
   const app = createApp({
     databases,
     staff,
+    diners: createDinerService({ databases, secret: options.secret }),
     docks,
     allowedOrigins: [origin],
     logger,
@@ -929,6 +931,8 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       const mine = await save(desk, 'POST', '/api/docks/billing/numbers/mine', { known: null });
       const numbers = mine as unknown as { series: string; financialYear: string; last: number };
       let sequence = numbers.last;
+      const partyBill = idOf('bill', party.id);
+      const isNew = (await desk('GET', `/api/docks/billing/bills/${partyBill}`)).status === 404;
       for (const [{ id, label }, more] of [
         [party, {}],
         [parcel, { discount: { type: 'percent', value: 10, reason: 'Regular guest' } }],
@@ -957,6 +961,25 @@ export async function makeTestCafe(options: Options): Promise<Done> {
         };
         await save(desk, 'POST', '/api/docks/payments/payments', payment, idOf('payment', id));
         if (payment.method === 'cash') drawerPaise += totalPaise;
+      }
+      if (isNew && has('payments') && has('qr')) {
+        // A guest of the party looked at the bill, went to pay and came back without. Left like that,
+        // so that no till rings for money that never comes.
+        const places = { placeIds: [tableId('T4')] };
+        const made = await save(owner, 'POST', '/api/docks/qr/places/codes', places);
+        const [{ code } = { code: '' }] = made?.['codes'] as { code: string }[];
+        const phone = caller(app, origin, new Map());
+        const visit = await save(phone, 'POST', '/api/visits', { code });
+        const mine = `/api/visits/${String(visit?.['visitId'])}/docks/payments`;
+        const table = await save(phone, 'GET', `${mine}/table`);
+        const [bill] = table?.['bills'] as { billId: string; duePaise: number }[];
+        if (bill === undefined) throw new Error('The guest does not see their bill');
+        const { billId, duePaise } = bill;
+        const wants = { billId, duePaise, amountPaise: duePaise, shareIndex: null };
+        const claimId = idOf('claim');
+        await save(phone, 'POST', `${mine}/claims`, wants, claimId);
+        await save(phone, 'POST', `${mine}/claims/${claimId}/stop`, {});
+        say('A guest who looked at their bill');
       }
     }
     const onBill = has('billing') && has('payments');

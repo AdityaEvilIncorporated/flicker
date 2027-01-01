@@ -1,4 +1,5 @@
 import type { DinerRouteDeps } from '@flicker/dock-sdk';
+import { paymentsCalls } from '@flicker/schemas';
 import type { StationEnv } from '@flicker/station';
 import type { CallDock } from '@flicker/station/events';
 import { confirmVisit } from '@flicker/station/public';
@@ -27,11 +28,14 @@ export function registerStateDinerRoute(
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
       const at = now();
       const calls = await loadOpenCalls(tx, visit, theirs(visit, resolved));
+      const paying = await callDock('payments', paymentsCalls).isTakingPayments({});
       return {
         practice: resolved.practice,
         cart: await readCart(tx, visit, callDock, resolved),
         orders: await readOrders(tx, visit, callDock, resolved),
         service: { ...(await readService(tx, visit)), off: deps.isOrderingStopped(c) },
+        /** Guests can look at their bill here, and pay it where the restaurant allows that. */
+        paying: paying.ok && !resolved.practice,
         calls: calls.map((call) => forDiner(call, at)),
       };
     });

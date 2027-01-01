@@ -16,7 +16,12 @@ export default defineConfig({
     // others and runs alone. To run only this: `--project=platform --no-deps`.
     { name: 'platform', testMatch: ALONE, dependencies: ['docks'], workers: 1 },
   ],
-  use: { baseURL: `http://localhost:${port}`, viewport: { width: 390, height: 844 } },
+  use: {
+    baseURL: `http://localhost:${port}`,
+    viewport: { width: 390, height: 844 },
+    // As in a restaurant. Elsewhere the browser and the server mean another day by "today" at night.
+    timezoneId: 'Asia/Kolkata',
+  },
   webServer: [
     {
       command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port} --bypass-lock`,

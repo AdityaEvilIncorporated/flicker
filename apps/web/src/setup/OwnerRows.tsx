@@ -1,6 +1,7 @@
 import { useServer } from '@flicker/dock-sdk/ui';
 import { LinkRow, LIST } from '../base/parts';
 import { usePageHead } from '@flicker/ui';
+import { isCovered, usePay } from '../pay/data';
 import { rupees } from '../rupees';
 import { dayText, PLAN_PATH, SETUP_PATH, type Plan, type SetupList } from './data';
 
@@ -28,6 +29,7 @@ export function OwnerRows() {
           </a>
         </p>
       )}
+      {due != null && due.payBy === null && <NotYetTold paise={due.paise} />}
       {told && (
         <ul aria-label="Payment" className={LIST}>
           <LinkRow
@@ -59,5 +61,16 @@ export function OwnerRows() {
         </a>
       )}
     </>
+  );
+}
+
+/** Due, and no email went out yet. Nothing to do when autopay takes it. */
+function NotYetTold({ paise }: { paise: number }) {
+  const { pay, none } = usePay();
+  if (!none && (pay === undefined || isCovered(pay) || pay.charging)) return null;
+  return (
+    <ul aria-label="Payment" className={LIST}>
+      <LinkRow href="#/settings/plan" title="Payment due" note={`${rupees(paise)} for your plan`} />
+    </ul>
   );
 }

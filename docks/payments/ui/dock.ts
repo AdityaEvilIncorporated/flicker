@@ -19,11 +19,17 @@ export default defineDockUi({
       load: () => import('./UpiScreen'),
     },
   ],
+  atPin: () => import('./AtPin'),
   parts: [
     {
       slot: 'billing.pay',
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./PayPart'),
+    },
+    {
+      slot: 'home.needs',
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./Claims'),
     },
   ],
 });

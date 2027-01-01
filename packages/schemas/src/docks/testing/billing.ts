@@ -51,6 +51,17 @@ export function fakeBilling() {
       const bill = bills.get(billId);
       return bill === undefined ? no('not_found') : yes(bill);
     },
+    readGuestBills: ({ orderIds }) =>
+      yes({
+        bills: [...bills.values()]
+          .filter((b) => !b.isVoid && b.orderIds.some((id) => orderIds.includes(id)))
+          .map((b) => ({
+            ...{ billId: b.billId, number: b.number, seller: 'Cafe', issuedAt: b.issuedAt },
+            ...{ lines: [], subtotalPaise: b.totalPaise, discountPaise: 0, serviceChargePaise: 0 },
+            ...{ chargeOffPaise: 0, taxes: [], roundOffPaise: 0 },
+            ...{ payablePaise: b.payablePaise, refundedPaise: b.refundedPaise },
+          })),
+      }),
     readRegime: () => yes({ regime: report.regime }),
     readBills: ({ billIds }) => yes({ bills: billIds.flatMap((id) => bills.get(id) ?? []) }),
     isMakingBills: () => yes({ making: true }),

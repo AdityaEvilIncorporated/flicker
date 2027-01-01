@@ -11,6 +11,7 @@ export const paymentsManifest = {
     'dk_payments_returns',
     'dk_payments_accounts',
     'dk_payments_other_cash',
+    'dk_payments_claims',
     'dk_payments_bills',
     'dk_payments_settings',
   ],
@@ -20,7 +21,7 @@ export const paymentsManifest = {
   },
   // What is paid is always a bill. How it got there is Billing's.
   requiresDocks: ['billing'],
-  usesDocks: ['orders'],
+  usesDocks: ['orders', 'qr'],
   events: {
     sends: ['payments.bill.paid'],
     consumes: ['billing.bill.issued', 'billing.bill.changed'],
@@ -32,7 +33,8 @@ export const paymentsManifest = {
     qrSupported: false,
   },
   behaviour: {
-    alone: 'Needs Billing. With Orders, a paid bill marks its orders as paid.',
+    alone:
+      'Needs Billing. With Orders, a paid bill marks its orders as paid. With QR ordering, guests pay by UPI from their phone.',
     whenOff: 'No payment can be recorded. Old ones stay readable.',
   },
 } as const satisfies DockManifest;

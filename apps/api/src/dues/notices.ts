@@ -15,7 +15,7 @@ const dayText = (day: string) =>
 /** An email holds no name and no amount: whoever reads along learns nothing about the restaurant. */
 export function noticeText(notice: Notice, name: string): { subject: string; text: string } {
   const due = dayText(notice.dueFrom);
-  const open = `Open ${name} and sign in with this email address to see your plan.`;
+  const open = `Open ${name} and sign in with this email address to see your plan and how to pay.`;
   if (notice.kind === 'read_only') {
     return {
       subject: `${name}: Your paid features are read-only`,
@@ -26,6 +26,15 @@ export function noticeText(notice: Notice, name: string): { subject: string; tex
   return {
     subject: notice.kind === 'due' ? `${name}: Payment due` : `${name}: Payment due by ${by}`,
     text: `A payment for your plan was due on ${due}. Please pay by ${by}. After that your paid features are read-only until paid. ${open}`,
+  };
+}
+
+/** Before trials end. Which features they are is on the plan page. */
+export function trialNotice(lastDay: string, name: string): { subject: string; text: string } {
+  const day = dayText(lastDay);
+  return {
+    subject: `${name}: Your trial ends on ${day}`,
+    text: `After that, what you tried takes no new work. Everything you saved stays and can be read. To keep it, tell us before that day: we send you the price, and nothing is charged before you agree to it. Open ${name} and sign in with this email address to see your plan.`,
   };
 }
 

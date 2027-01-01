@@ -3,8 +3,14 @@ import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { createDockCalls, defineDock, mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { billingCalls, ordersCalls, paymentsCalls, type OrderLine } from '@flicker/schemas';
-import { fakeBilling, fakeOrders } from '@flicker/schemas/testing';
+import {
+  billingCalls,
+  ordersCalls,
+  paymentsCalls,
+  qrCalls,
+  type OrderLine,
+} from '@flicker/schemas';
+import { fakeBilling, fakeOrders, fakeQr } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { createOfflineService } from '@flicker/station/offline/server';
 import { createTestRestaurants } from '@flicker/station/testing';
@@ -26,11 +32,12 @@ export function paymentsWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const dock = createPaymentsDock({ now: () => clock.now });
-  const [billing, orders] = [fakeBilling(), fakeOrders()];
+  const [billing, orders, qr] = [fakeBilling(), fakeOrders(), fakeQr()];
   const docks = [
     dock,
     standInDock({ id: 'billing', number: 3, contract: billingCalls, calls: billing.calls }),
     standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls: orders.calls }),
+    standInDock({ id: 'qr', number: 8, contract: qrCalls, calls: qr.calls }),
   ];
   const caller = standInDock({ id: 'caller', number: 90, contract: {}, calls: {} });
   const asker = defineDock({
@@ -38,7 +45,7 @@ export function paymentsWorld() {
     manifest: { ...caller.manifest, usesDocks: ['payments'] },
   });
   const linked = createDockCalls([...docks, asker]);
-  const ON = { caller: 'on', payments: 'on', billing: 'on', orders: 'on' } as const;
+  const ON = { caller: 'on', payments: 'on', billing: 'on', orders: 'on', qr: 'on' } as const;
 
   let world: ReturnType<typeof createTestRestaurants>;
   let db: ReturnType<typeof oneTransactionAtATime>;
@@ -56,7 +63,7 @@ export function paymentsWorld() {
       auth: { readSession: async () => null, endSession: async () => undefined },
       secret: 'unit-test-placeholder-only-value-not-real',
       kinds: paymentsSyncKinds,
-      dockStates: async () => ({ payments: true, billing: true, orders: true }),
+      dockStates: async () => ({ payments: true, billing: true, orders: true, qr: true }),
       callsFor: (dockId, session, tx, { maker }) =>
         linked.from(dockId, {
           ...{ session, db, tx, states: ON },
@@ -125,7 +132,7 @@ export function paymentsWorld() {
   async function restaurant() {
     const place = await world.restaurant();
     const { tenantId } = place;
-    for (const id of ['payments', 'billing', 'orders']) {
+    for (const id of ['payments', 'billing', 'orders', 'qr']) {
       await setSwitch(tenantId, id, { approved: true, enabled: true });
     }
     const pins = {
@@ -184,7 +191,7 @@ export function paymentsWorld() {
         await handler?.({
           ...{ tx, session: { tenantId }, event: event as never, mayBegin: true },
           callDock: ((id: string) =>
-            ({ billing: billing.calls, orders: orders.calls })[id]) as never,
+            ({ billing: billing.calls, orders: orders.calls, qr: qr.calls })[id]) as never,
         });
       });
     const events = async () =>
@@ -231,6 +238,7 @@ export function paymentsWorld() {
     dock,
     billing,
     orders,
+    qr,
     restaurant,
     superuser,
     setSwitch,
