@@ -117,4 +117,4 @@ export function actionWords(action: string): string {
 
 /** Why ordering in the app is off, and who turned it off, for those who may know. */
 export const stopWords = (stop: { by: string | null; reason: string | null }): string =>
-  [stop.reason, stop.by && `By ${stop.by}`].filter(Boolean).join(' · ');
+  [stop.reason, stop.by && `By ${stop.by}`].filter(Boolean).join(', ');

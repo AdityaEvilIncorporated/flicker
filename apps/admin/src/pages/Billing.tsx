@@ -80,7 +80,7 @@ export function Billing({
             />
           </Panel>
           {setupWaits(account) && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 panel p-4">
               <p>The setup is paid and has not begun.</p>
               {mayRecord && (
                 <Button look="secondary" onClick={() => setStarting(true)}>
@@ -114,7 +114,7 @@ export function Billing({
                 {account.payments.map((p) => (
                   <Row
                     key={p.id}
-                    title={`${rupees(p.amountPaise)} · ${p.reference}`}
+                    title={`${rupees(p.amountPaise)}, ${p.reference}`}
                     text={[
                       `Paid ${day(p.paidOn)}`,
                       paidFor(p.setupPaise, p.from, p.to) &&
@@ -124,7 +124,7 @@ export function Billing({
                       refundText(orders.find((o) => o.id === p.id)),
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                     end={
                       <span className="flex items-center gap-3">
                         {p.replaced ? (

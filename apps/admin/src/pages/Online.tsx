@@ -90,7 +90,7 @@ export function OnlineRows({
         {shown.map((o) => (
           <Row
             key={o.id}
-            title={`${rupees(o.paise)} · ${
+            title={`${rupees(o.paise)}, ${
               o.status === 'charging'
                 ? 'Being checked'
                 : o.status === 'failed'
@@ -106,7 +106,7 @@ export function OnlineRows({
               refundText(o),
             ]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
             end={
               allowed && mayRefund(o) ? (
                 <Button
