@@ -207,3 +207,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-138](tasks/T-138.md) | Prices for each restaurant, set at the approval | T-120 | Strongest | Done (PR 182) |
 | T-139 | The last check of a restore takes good copies and still refuses damaged ones | T-130 | Strongest | Done (PR 187), live in `v1.3.2`. A real backup passed the full restore |
 | T-140 | Guests pay by UPI from the table, straight to the restaurant | T-124 | Strongest | Done (PR 189), live in `v1.4.0`. To be tried with real UPI apps |
+| [T-143](tasks/T-143.md) | A till rings for guests on every page | T-135 | Strong | Done (PR 209), not live |

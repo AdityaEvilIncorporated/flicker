@@ -102,6 +102,12 @@ Its two database steps, 1703 and 1704, are both for restaurant data and only add
 - **A bank can take the payment that confirms a card and still refuse the card for autopay.** The owner's page now says so, and the restaurant's Billing in the admin shows the bank's reason. Before, the page said that autopay was approved. What is charged, and when, did not change.
 - No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.0`.
 
+`v1.7.2`, not live yet: pull requests 208 and 209.
+
+- **A till rings on every page** for a guest's order, call or UPI payment (T-143). Before, it rang only on Home, on the pages for these, and when it was locked.
+- When a message of the payment service is refused, the log has `pay.message_refused` with `missing`, `malformed` or `wrong`. `wrong` most likely means that the saved secret is not the one the service uses.
+- No database step, and `infra/` is unchanged.
+
 ## 4. Open work, in this order
 
 1. The next release, when there is something for it. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".

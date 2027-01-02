@@ -1,11 +1,11 @@
 # Status
 
-Updated 2 January 2027, 11:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 11:55 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
 **Live:** `v1.7.1` (`1705eb15`), on the server and the four sites since 2 January, 11:26 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
-**`dev`, not live:** nothing but notes.
+**`dev`, not live:** `v1.7.2` in the making: a till rings for a guest's order, call or UPI payment on every page (PR 209), and the log says in one word why a payment message was refused (PR 208).
 **Open pull requests:** none.
-**Being built:** the till rings for a guest's order, call or UPI payment on every page.
+**Being built:** nothing.
 **Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
