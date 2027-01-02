@@ -1,12 +1,12 @@
 # Status
 
-Updated 2 January 2027, 08:00 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 08:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
-**`dev`, not live:** `v1.5.0`, described in `HANDOVER.md`, part 3: a livelier punch card that guests start at the table, and follow-ups by WhatsApp that go out by themselves.
-**Open pull requests:** none but the release itself.
+**Live:** `v1.5.0` (`ea5c63b7`), on the server and the four sites since 2 January, 08:41 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**`dev`, not live:** nothing but notes.
+**Open pull requests:** none.
 **Being built:** gifts with the WhatsApp messages.
-**Broken:** nothing that is known. Nothing was tried on a real phone, keyboard or printer.
+**Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
 
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Release `v1.5.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
+1. Look at the new punch card on the live site, and run the test restaurant's script there: neither was done for `v1.5.0`.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
