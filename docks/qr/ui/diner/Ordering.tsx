@@ -72,6 +72,7 @@ export function Ordering({
   restaurant,
   look,
   placeName,
+  docks,
   onEnded,
 }: {
   /** What is printed on the table. */
@@ -81,6 +82,8 @@ export function Ordering({
   look: Look;
   /** Null for a table until the server has said which party this phone belongs to. */
   placeName: string | null;
+  /** What has pages for guests here. */
+  docks: readonly string[];
   onEnded: () => void;
 }) {
   const table = useTable(visitId, onEnded);
@@ -277,6 +280,11 @@ export function Ordering({
           context={{ visitId, view: page === 'orders' ? 'whole' : 'short' }}
           onPick={() => go('orders')}
         />
+      )}
+
+      {/* What another dock has for this guest. */}
+      {(page === 'menu' || page === 'orders') && (
+        <DinerSlot name="guest.card" context={{ code }} only={docks} />
       )}
 
       {page === 'menu' && (

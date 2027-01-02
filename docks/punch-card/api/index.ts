@@ -35,7 +35,7 @@ import {
   treatInput,
   useInput,
 } from './input';
-import { registerPunchCardPublicRoutes } from './public';
+import { registerPunchCardDinerRoutes, registerPunchCardPublicRoutes } from './public';
 import {
   claimReward,
   giveBirthdayTreat,
@@ -408,6 +408,7 @@ export function createPunchCardDock({ now = () => new Date() }: PunchCardOptions
     offers: punchCardOffer,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now),
+    registerDinerRoutes: (app, deps) => registerPunchCardDinerRoutes(app, deps),
     openAtEveryOutlet: true,
     /** Rewards that guests have earned and not used yet. */
     async openItems({ dataDb, session }) {

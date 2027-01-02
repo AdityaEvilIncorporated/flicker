@@ -59,8 +59,17 @@ counter that the card belongs to the person, by their name or the last digits of
   `billing.bill` and `orders.order` (`ui/StampLink.tsx`)
 - `ui/RulesScreen.tsx`: the card, its look (`theme`) and the birthday treat
 - `ui/public/CardScreen.tsx`: the guest's own page in the diner app. It is never kept on the way
-- A new stamp and a new reward move for about a second. A tap ends it, and nothing moves for those who ask
-  their phone for less motion
+- `ui/public/TablePart.tsx`: the guest's card on a page they have open anyway, in the slot `guest.card`:
+  the menu, QR ordering and the page of an order. `ui/public/mine.ts` keeps on the phone which card belongs
+  to which restaurant. Without one, the guest starts a card there
+- New stamps land one after the other, in about a second. A filled card then turns over and has the reward
+  on its back. A tap ends it, and nothing moves for those who ask their phone for less motion. `ui/news.ts`
+  decides what is new, from what the phone saw last
+- The guest's page looks for news every 5 seconds for the first 3 minutes, so that the stamp lands on
+  their phone while they stand at the counter
+- A new card is dealt and its places are drawn. The number counts along, the phone knocks for each stamp where
+  it can, the gift rattles when one stamp is left, and the card leans with a finger
+- The stamp has the restaurant's first letter on the guest's phone, and a tick in the staff app
 
 ## Routes, under `/api/docks/punch-card`
 
@@ -81,6 +90,14 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Ev
 | `POST /rewards/:id/use` | Needs the internet |
 | `POST /stamps/:id/take-back`, `POST /rewards/:id/take-back` | `reason`, and `approvalId` for who may not do it alone |
 
+For guests, without a sign-in:
+
+| Route | |
+|---|---|
+| `GET /api/public/:code/docks/punch-card/here` | What a full card earns, or `offer: null`, and the restaurant's mark: the same for all its codes, by which a phone finds its card |
+| `GET /api/public/:code/docks/punch-card/cards/:card` | One card, without anything about whose it is |
+| `POST /api/visits/:visitId/docks/punch-card/cards` | `{ name }` starts an empty card, one for each visit. A number is refused: anyone can type somebody else's, and must neither see nor join their card. Staff can add it later |
+
 ## Without internet
 
 A device saves `punch-card.stamp.give` (`offline-bodies.ts`), with the stamp's id as the record's. It
@@ -98,6 +115,7 @@ whose it was and when asks `punch-card.readStamp`. Follow-ups takes it as a visi
 
 ## Not here yet
 
+- Joining two cards of one guest, such as one they started alone and one that staff made by their number
 - A bill or an order that is cancelled after its stamp keeps the stamp until somebody takes it back
 - A reward marked as used by mistake cannot be undone
 - A new address for one guest's card, if somebody else got hold of it

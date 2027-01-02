@@ -65,7 +65,7 @@ For the release itself: no database step, `infra/server` is unchanged, so no `se
 `v1.4.0`, live: pull requests 189, 190 and 192.
 
 - **Guests pay by UPI from the table** (T-140). They see their own party's bill on their phone and pay straight to the restaurant. Nothing here can see that money, so a bill is paid only once staff tap that it came. It needs the restaurant's UPI ID under Payments.
-- **Restaurants pay their plan by hand.** "Your plan" shows what is due and a "Pay" button. Autopay is a choice of its own and off for everybody until one real monthly charge has worked. Three days before a trial ends the owner gets an email.
+- **Restaurants pay their plan by hand.** "Your plan" shows what is due and a "Pay" button. Autopay is a choice of its own and off for everybody until one real monthly charge has worked. A real Rs 10 payment by hand and its refund went through on the live site, for a made-up restaurant. Three days before a trial ends the owner gets an email.
 - `docs/REAL-PAYMENTS.md` has the steps for real payments. Each of them is the owner's. "Take real money" is off until the owner turns it on.
 - The smoke test asks for up to a minute before it says that a missing file is answered wrongly.
 

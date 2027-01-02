@@ -32,7 +32,7 @@ import {
   useToast,
 } from '@flicker/ui';
 import { useEffect, useState } from 'react';
-import { Arrive, Dots, themeClass } from './look';
+import { Arrive, Stamps, themeClass } from './look';
 import {
   birthdayText,
   CARDS,
@@ -127,7 +127,11 @@ export function CardPage({
         <p className="text-title">
           {earned ? 'Card full' : `${card.stamps} of ${stampsText(needed)}`}
         </p>
-        <Dots stamps={earned ? needed : card.stamps} needed={needed} landed={landed} />
+        <Stamps
+          stamps={earned ? needed : card.stamps}
+          needed={needed}
+          from={(earned ? needed : card.stamps) - (landed ? 1 : 0)}
+        />
         {rules && <p>{rules.reward}</p>}
       </section>
       {(earned || filled === null) && (

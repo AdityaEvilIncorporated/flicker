@@ -1,4 +1,4 @@
-import { LiveProvider, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { DinerSlot, LiveProvider, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { formatPaise } from '@flicker/money';
 import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
 import { CircleCheck } from 'lucide-react';
@@ -65,6 +65,8 @@ function Status({ code, order }: { code: string; order: string }) {
     <LiveProvider value={visit.feed}>
       <Order
         path={`/api/visits/${visit.visitId}/docks/orders/status/${encodeURIComponent(order)}`}
+        code={code}
+        docks={visit.docks}
         restaurant={visit.restaurant}
         renew={visit.renew}
       />
@@ -76,10 +78,14 @@ const Gone = () => <Empty title="This order is not here">Ask at the counter.</Em
 
 function Order({
   path,
+  code,
+  docks,
   restaurant,
   renew,
 }: {
   path: string;
+  code: string;
+  docks: readonly string[];
   restaurant: string;
   renew: () => void;
 }) {
@@ -161,6 +167,8 @@ function Order({
           </li>
         )}
       </ul>
+      {/* What another dock has for this guest. */}
+      <DinerSlot name="guest.card" context={{ code }} only={docks} />
       <p className="text-center text-caption text-on-surface-variant">
         Tax, if any, is on the bill. This page updates by itself.
       </p>

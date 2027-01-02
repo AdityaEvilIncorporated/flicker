@@ -142,6 +142,8 @@ describe('a card', () => {
     const body = JSON.parse(text);
     expect(body).toEqual({
       restaurant: 'Cafe',
+      // The same for all cards here. It opens nothing.
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       card: {
         active: true,
         stamps: 1,
@@ -1106,5 +1108,133 @@ describe('the dock itself', () => {
     expect(file('rewards')).toContain('A free filter coffee');
     expect(file('uses')).toContain(earned[0]);
     expect(file('taken_back')).toContain('misuse');
+  });
+});
+
+describe('a guest on their own phone at a table', () => {
+  const at = async (code: string) => {
+    const origin = 'https://app.flicker.example.com';
+    const app = world.get().app;
+    const started = await app.request('/api/visits', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-record-id': id() },
+      body: JSON.stringify({ code }),
+    });
+    expect(started.status).toBe(201);
+    const cookie = (started.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const { visitId } = (await started.json()) as { visitId: string };
+    return {
+      visitId,
+      start: async (body: object, visit = visitId) => {
+        const res = await app.request(`/api/visits/${visit}/docks/punch-card/cards`, {
+          method: 'POST',
+          headers: { origin, cookie, 'content-type': 'application/json', 'x-record-id': id() },
+          body: JSON.stringify(body),
+        });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return { status: res.status, body: (await res.json()) as any };
+      },
+    };
+  };
+  const here = async (code: string) => {
+    const res = await world.get().app.request(`/api/public/${code}/docks/punch-card/here`);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const codeOf = async (shop: Awaited<ReturnType<typeof world.restaurant>>) => {
+    const cardId = await shop.newCard();
+    return shop.owner.ok('POST', `/cards/${cardId}/link`, {}) as Promise<{
+      place: string;
+      card: string;
+    }>;
+  };
+
+  test('starts one empty card in a visit, and staff can stamp it', async () => {
+    const shop = await world.restaurant();
+    const { place, card: other } = await codeOf(shop);
+    const phone = await at(place);
+    const first = await phone.start({ name: ' Asha ' });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ place, card: expect.stringMatching(/^[0-9a-z]{16}$/) });
+    expect(first.body.card).not.toBe(other);
+    // Twice, and both at once: the same card, under the first name.
+    const more = await Promise.all([phone.start({ name: 'Asha' }), phone.start({ name: 'Ravi' })]);
+    expect(more.map((m) => m.body)).toEqual([first.body, first.body]);
+    expect(await shop.rows('cards')).toHaveLength(2);
+
+    const till = await shop.till();
+    const { card } = await till.ok('POST', '/cards/find', { code: first.body.card });
+    expect(card).toMatchObject({ name: 'Asha', hasPhone: false, stamps: 0 });
+    await till.stamp(card.cardId);
+    const open = await shop.open(place, first.body.card);
+    const page = (await open.json()) as { mark: string; card: { stamps: number } };
+    expect(page.card.stamps).toBe(1);
+    // By this the phone knows at the table which card is from here.
+    expect((await here(place)).body.restaurant).toBe(page.mark);
+    expect(JSON.stringify(page)).not.toContain('Asha');
+
+    // Another phone at the same table has its own.
+    const second = await (await at(place)).start({ name: 'Asha' });
+    expect(second.body.card).not.toBe(first.body.card);
+  });
+
+  test('a phone number is refused, so nobody reaches the card of somebody else with one', async () => {
+    const shop = await world.restaurant();
+    const theirs = await shop.newCard({ name: 'Ravi', phone: '90000 12345' });
+    const { place } = await codeOf(shop);
+    const phone = await at(place);
+    const before = (await shop.rows('cards')).length;
+    for (const body of [
+      { name: 'Ravi', phone: '9000012345' },
+      { phone: '9000012345' },
+      { name: 'Ravi', customerId: await shop.customerOf(theirs) },
+      { name: 'Ravi', id: theirs },
+      { name: '  ' },
+      {},
+    ]) {
+      expect((await phone.start(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await shop.rows('cards')).toHaveLength(before);
+    // A number typed as the name is only a name: a new card, with nothing on it.
+    await shop.owner.stamp(theirs);
+    const { body } = await phone.start({ name: '9000012345' });
+    const page = (await (await shop.open(place, body.card)).json()) as { card: { stamps: number } };
+    expect(page.card.stamps).toBe(0);
+    expect(await shop.rows('cards')).toHaveLength(before + 1);
+  });
+
+  test('no restaurant reaches another, and a deleted guest is not brought back', async () => {
+    const [mine, theirs] = [await world.restaurant(), await world.restaurant()];
+    const [a, b] = [await codeOf(mine), await codeOf(theirs)];
+    expect((await here(a.place)).body.restaurant).not.toBe((await here(b.place)).body.restaurant);
+    const [phone, stranger] = [await at(a.place), await at(b.place)];
+    // Somebody else's visit, with this phone's own cookie.
+    expect([401, 403, 404]).toContain(
+      (await phone.start({ name: 'Asha' }, stranger.visitId)).status,
+    );
+    const { body } = await phone.start({ name: 'Asha' });
+    expect(await theirs.rows('cards')).toHaveLength(1);
+    expect((await theirs.open(b.place, body.card)).status).toBe(404);
+
+    const { card } = await mine.owner.ok('POST', '/cards/find', { code: body.card });
+    await mine.deleteCustomer(card.cardId);
+    expect((await phone.start({ name: 'Asha' })).status).toBe(404);
+    expect((await mine.open(a.place, body.card)).status).toBe(404);
+  });
+
+  test('nothing is offered without rules, while stamps are paused, or with the dock off', async () => {
+    const shop = await world.restaurant();
+    const { place } = await codeOf(shop);
+    const phone = await at(place);
+    expect((await here(place)).body.offer).toEqual({
+      ...{ stampsNeeded: 3, reward: 'A free filter coffee', theme: 'plain' },
+    });
+    await shop.setRules({ active: false });
+    expect((await here(place)).body.offer).toBeNull();
+    expect((await phone.start({ name: 'Asha' })).status).toBe(409);
+    await shop.turn('punch-card', false);
+    expect((await here(place)).status).toBe(403);
+    expect((await phone.start({ name: 'Asha' })).status).toBe(403);
+    expect(await shop.rows('cards')).toHaveLength(1);
   });
 });
