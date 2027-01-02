@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Look at the new punch card on the live site, and run the test restaurant's script there: neither was done for `v1.5.0`.
+1. Try stamps, a filled punch card and UPI from the table on the live site. They wait for the owner's sign-in code for the test restaurant. Starting a card from the menu works there.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.

@@ -15,7 +15,7 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 - `v1.5.0` (`ea5c63b7`), on the server and the four sites since 2 January, 08:41 IST. `main` is at the same commit. It replaced `v1.4.0` (`ddefa29a`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on every release up to `v1.3.2`.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` and `v1.5.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
 
 ## 3. The releases
 
