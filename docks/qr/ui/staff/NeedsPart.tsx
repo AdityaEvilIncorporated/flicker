@@ -10,7 +10,7 @@ import {
   type Calls,
   type OrderPage,
 } from './model';
-import { useRing } from './ring';
+import { useRingHere } from './ringing';
 
 function Need({ href, icon: Icon, words }: { href: string; icon: LucideIcon; words: string }) {
   return (
@@ -32,7 +32,7 @@ export default function NeedsPart() {
   const calls = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   const waiting = orders.data?.total ?? 0;
   const open = calls.data?.calls.filter((c) => c.takenByStaffId === null) ?? [];
-  useRing([
+  useRingHere([
     ...(orders.data?.mayDecide ? orders.data.orders.map((o) => o.orderId) : []),
     ...open.filter((c) => c.ringsForMe).map((c) => c.callId),
   ]);

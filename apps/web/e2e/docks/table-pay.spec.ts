@@ -30,6 +30,9 @@ async function phone(browser: Browser, code: string) {
   await expect(button(page, 'Add Masala dosa')).toBeVisible();
   return page;
 }
+/** The notes played so far, which a test cannot hear. */
+const tones = (page: Page) =>
+  page.evaluate(() => Number(document.documentElement.dataset['tones'] ?? 0));
 const bill = (page: Page) => page.getByRole('region', { name: 'Your bill' });
 
 test('two guests pay a bill from the table, and only staff can say that it came', async ({
@@ -38,6 +41,14 @@ test('two guests pay a bill from the table, and only staff can say that it came'
 }) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function (this: AudioContext) {
+      const { dataset } = document.documentElement;
+      dataset['tones'] = String(Number(dataset['tones'] ?? 0) + 1);
+      return create.call(this);
+    };
+  });
   await setUp(page, 'menu,orders,qr,billing,payments');
   await addMenu(page);
   await post(page, '/api/docks/billing/tax', {
@@ -58,8 +69,13 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await button(first, 'Add Masala dosa').click();
   await button(second, 'Add Masala dosa').click();
   await button(first, /2 dishes in the cart/).click();
+  // Staff hear it on any page, here the menu. Two notes are one ring.
+  await page.goto('/#/d/menu/items');
+  await expect(heading(page, 'Menu')).toBeVisible();
+  expect(await tones(page)).toBe(0);
   await button(first, 'Send to your waiter').click();
   await expect(first.getByText('Waiting for your waiter')).toBeVisible();
+  await expect.poll(() => tones(page), LIVE).toBe(2);
   await expect(bill(first)).toBeHidden();
   const { orders } = (await call(page, '/api/docks/qr/orders?status=waiting')) as {
     orders: { orderId: string }[];
@@ -101,7 +117,9 @@ test('two guests pay a bill from the table, and only staff can say that it came'
 
   // Back from the UPI app, even if the page was loaded again meanwhile.
   await first.reload();
+  const before = await tones(page);
   await button(first, 'I have paid ₹100').click();
+  await expect.poll(() => tones(page), LIVE).toBe(before + 2);
   const waits = first.getByText('You said ₹100 was paid. Your waiter now checks that it came.');
   await expect(waits).toBeVisible();
   await expect(first.getByText(/is paid\. Thank you|has received/)).toHaveCount(0);
