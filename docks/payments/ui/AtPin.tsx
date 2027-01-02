@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 const LOOK_MS = 15_000;
 
-/** On a screen that locked itself: guests who paid by UPI still wait for somebody to look. */
+/** On a screen that locked itself: guests who pay by UPI still wait for somebody to look. */
 export default function AtPin({ onBoard }: AtPinProps) {
   // Cooks do not take money.
   return onBoard ? null : <Waiting />;
@@ -38,7 +38,7 @@ function Waiting() {
       className="mx-auto mb-4 flex w-full max-w-sm items-center gap-3 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <IndianRupee aria-hidden className="size-5 shrink-0" />
-      <span>{said === 1 ? '1 guest says they' : `${said} guests say they`} paid by UPI</span>
+      <span>{said === 1 ? '1 guest is' : `${said} guests are`} paying by UPI</span>
     </p>
   );
 }

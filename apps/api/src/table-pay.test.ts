@@ -17,15 +17,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 
 /**
  * Guests pay their bill by UPI from their own phones (T-140), with the real Tables, Orders, QR
- * ordering, Billing and Payments. What a guest says never pays a bill.
+ * ordering, Billing and Payments. What a guest does never pays a bill.
  */
 vi.setConfig({ testTimeout: 60_000 });
-
-interface Saying {
-  readonly say?: boolean;
-  readonly duePaise?: number;
-  readonly shareIndex?: number;
-}
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
 const DOCKS = ['menu', 'orders', 'tables', 'qr', 'billing', 'payments'];
@@ -183,11 +177,10 @@ async function restaurant({ upiId = UPI as string | null } = {}) {
       expect(answer.status, JSON.stringify(answer.body)).toBe(409);
       return answer.body.refusal.reason as string;
     };
-    /** Goes to the UPI app, and with `say` comes back and says that it is paid. */
-    const pay = async (billId: string, paise: number, { say = true, ...more }: Saying = {}) => {
+    /** Goes to the UPI app. Whether they paid there, nobody here knows. */
+    const pay = async (billId: string, paise: number, more: object = {}) => {
       const id = randomUUID();
       await ok('POST', '/claims', wanted(billId, paise, more), id);
-      if (say) await ok('POST', `/claims/${id}/said`, {});
       return id;
     };
     const qr = (path: string) => request('GET', `/api/visits/${visitId}/docks/qr${path}`);
@@ -260,21 +253,22 @@ describe('what a guest sees', () => {
       const id = randomUUID();
       const body = phone.wanted(them.billId, 24_000);
       expect(await phone.refused('/claims', body, id)).toBe('not_found');
-      // Nor can they touch what somebody else says.
-      const theirs = await them.phones[0].pay(them.billId, 24_000, { say: false });
-      expect(await phone.refused(`/claims/${theirs}/said`, {})).toBe('not_found');
+      // Nor can they touch what somebody else does.
+      const theirs = await them.phones[0].pay(them.billId, 24_000);
       expect(await phone.refused(`/claims/${theirs}/stop`, {})).toBe('not_found');
       if (them === strangers) continue;
       const again = phone.wanted(table.billId, 24_000);
       expect(await phone.refused('/claims', again, theirs)).toBe('id_used');
     }
     // A person at the same table sees the same bill, but speaks only for themselves.
-    const mine = await phone.pay(table.billId, 24_000, { say: false });
-    expect(await table.phones[1].refused(`/claims/${mine}/said`, {})).toBe('not_found');
+    const mine = await phone.pay(table.billId, 24_000);
+    expect(await table.phones[1].refused(`/claims/${mine}/stop`, {})).toBe('not_found');
+    await phone.ok('POST', `/claims/${mine}/stop`, {});
 
-    // Staff of one restaurant neither see nor answer what guests of another say.
-    const foreign = await strangers.phones[0].pay(strangers.billId, 24_000);
-    expect(await shop.till.claims()).toEqual([]);
+    // Staff of one restaurant neither see nor answer what guests of another do.
+    const foreign = (await strangers.phones[0].bill()).claims[0]?.id;
+    expect(foreign).toBeDefined();
+    expect(await shop.till.claims()).toMatchObject([{ billId: neighbours.billId }]);
     const path = `/payments/claims/${foreign}`;
     expect((await shop.till.refused(`${path}/confirm`, { more: false })).reason).toBe('not_found');
     expect((await shop.till.refused(`${path}/answer`, { outcome: 'counted' })).reason).toBe(
@@ -298,7 +292,7 @@ describe('what a guest sees', () => {
   });
 });
 
-describe('a guest says they paid', () => {
+describe('a guest pays by UPI', () => {
   test('nothing is paid until staff say so, and one tap is enough', async () => {
     const shop = await restaurant();
     const table = await shop.billed('T7');
@@ -307,9 +301,9 @@ describe('a guest says they paid', () => {
     const claimId = await phone.pay(billId, 24_000);
     expect(await phone.bill()).toMatchObject({
       ...{ paidPaise: 0, duePaise: 24_000, openPaise: 0 },
-      claims: [{ id: claimId, mine: true, state: 'said', amountPaise: 24_000 }],
+      claims: [{ id: claimId, mine: true, state: 'paying', amountPaise: 24_000 }],
     });
-    expect((await friend.bill()).claims).toMatchObject([{ mine: false, state: 'said' }]);
+    expect((await friend.bill()).claims).toMatchObject([{ mine: false, state: 'paying' }]);
     expect(await shop.till.money(billId)).toMatchObject({ paidPaise: 0, duePaise: 24_000 });
     // The waiter hears of it too, with the table and the sum to look for.
     expect(await shop.waiter.claims()).toEqual([
@@ -348,8 +342,10 @@ describe('a guest says they paid', () => {
     );
     expect(await phone.bill()).toMatchObject({ openPaise: 24_000, claims: [{ state: 'missing' }] });
     expect((await friend.bill()).claims).toEqual([]);
-    // Saying it once more by an old screen brings nothing back.
-    await phone.ok('POST', `/claims/${claimId}/said`, {});
+    // There is no way for a guest to say that it is paid, and an old screen changes nothing.
+    expect((await phone.ask('POST', `/claims/${claimId}/said`, {})).status).toBe(404);
+    await phone.ok('POST', `/claims/${claimId}/stop`, {});
+    expect(await phone.bill()).toMatchObject({ claims: [{ state: 'missing' }] });
     expect(await shop.till.claims()).toEqual([]);
     expect((await shop.confirm(await phone.pay(billId, 24_000))).status).toBe(200);
   });
@@ -368,13 +364,14 @@ describe('a guest says they paid', () => {
     expect(await second.refused('/claims', wanted)).toBe('others_paying');
     expect((await second.bill()).claims).toMatchObject([{ state: 'paying', mine: false }]);
 
-    // Nobody came back from the UPI app, so the table is not stuck. Their own page still asks.
+    // No answer for a while, so the table is not stuck. Staff are still asked about the first.
     clock.now = new Date(clock.now.getTime() + 6 * 60_000);
     expect(await second.bill()).toMatchObject({ openPaise: 24_000, claims: [] });
     const [late] = (await first.bill()).claims;
     expect(late).toMatchObject({ state: 'paying', mine: true });
+    expect(await shop.till.claims()).toMatchObject([{ id: late?.id }]);
+    expect((await shop.till.money(billId)).claims).toMatchObject([{ id: late?.id }]);
     await second.pay(billId, 24_000);
-    await first.ok('POST', `/claims/${late?.id}/said`, {});
 
     // Both paid. Staff record the first, and the second only when they mean it. It can go back.
     const [one, two] = await shop.till.claims();
@@ -512,17 +509,28 @@ describe('a guest says they paid', () => {
     });
   });
 
-  test('a guest who comes back without paying frees the amount, and not after saying it', async () => {
+  test('a guest who did not pay after all says so, and staff are not asked any more', async () => {
     const shop = await restaurant();
     const { billId, phones } = await shop.billed();
     const [phone, friend] = phones;
-    const claimId = await phone.pay(billId, 24_000, { say: false });
+    const claimId = await phone.pay(billId, 24_000);
+    expect(await shop.till.claims()).toMatchObject([{ id: claimId }]);
+    expect(await phone.refused('/claims', phone.wanted(billId, 24_000))).toBe('others_paying');
     await phone.ok('POST', `/claims/${claimId}/stop`, {});
     expect(await friend.bill()).toMatchObject({ openPaise: 24_000, claims: [] });
-    // They paid after all. Money may have moved, so staff hear of it.
-    await phone.ok('POST', `/claims/${claimId}/said`, {});
-    expect(await shop.till.claims()).toMatchObject([{ id: claimId }]);
-    expect(await phone.refused(`/claims/${claimId}/stop`, {})).toBe('said_already');
+    expect(await shop.till.claims()).toEqual([]);
+    expect((await shop.till.money(billId)).claims).toEqual([]);
+  });
+
+  test('a phone cannot make the till ring for ever', async () => {
+    const shop = await restaurant();
+    const { billId, phones } = await shop.billed();
+    const [phone, friend] = phones;
+    for (let i = 0; i < 20; i++) {
+      await phone.ok('POST', `/claims/${await phone.pay(billId, 24_000)}/stop`, {});
+    }
+    expect(await phone.refused('/claims', phone.wanted(billId, 24_000))).toBe('too_many');
+    await friend.pay(billId, 24_000);
   });
 
   test('a payment id that was used does not settle another guest’s claim', async () => {
@@ -545,7 +553,6 @@ describe('a guest says they paid', () => {
       const res = await till.send('GET', '/api/locked/device/payments/waiting');
       return [res.status, await res.json()];
     };
-    await phones[0].pay(billId, 24_000, { say: false });
     expect((await shop.till.send('POST', '/api/staff-session/lock', {})).status).toBe(200);
     expect(await look(shop)).toEqual([200, { said: 0 }]);
     const claimId = await phones[0].pay(billId, 24_000);

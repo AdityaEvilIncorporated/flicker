@@ -98,6 +98,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await first.getByLabel('Amount').fill('295');
   await expect(first.getByText('Only ₹294 is to pay.')).toBeVisible();
   await first.getByLabel('Amount').fill('100');
+  const before = await tones(page);
   await button(first, 'Pay ₹100 by UPI').click();
   const link = first.getByRole('link', { name: 'Open UPI app' });
   const href = new URL((await link.getAttribute('href')) ?? '');
@@ -115,39 +116,36 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await expect(second.getByText('Someone at your table is paying ₹100 now.')).toBeVisible(LIVE);
   await expect(button(second, 'Pay ₹194 by UPI')).toBeVisible();
 
-  // Back from the UPI app, even if the page was loaded again meanwhile.
-  await first.reload();
-  const before = await tones(page);
-  await button(first, 'Tell staff I paid ₹100').click();
+  // The till rang as they went to pay. Their page waits for staff, and has nothing to say it is paid.
   await expect.poll(() => tones(page), LIVE).toBe(before + 2);
-  const waits = first.getByText('You said ₹100 was paid. Your waiter now checks that it came.');
-  await expect(waits).toBeVisible();
+  await first.reload();
+  await expect(first.getByText(/^Your waiter checks that ₹100 came\./)).toBeVisible();
+  await expect(button(first, /I paid|I have paid/)).toHaveCount(0);
   await expect(first.getByText(/is paid\. Thank you|has received/)).toHaveCount(0);
 
   // A till that locked itself says so too, without who or how much.
   await call(page, '/api/staff-session/lock', {});
   await page.reload();
-  await expect(page.getByText('1 guest says they paid by UPI')).toBeVisible(LIVE);
+  await expect(page.getByText('1 guest is paying by UPI')).toBeVisible(LIVE);
   await accessible(page, 'table-pay-locked-till');
   await signIn(page, OWNER);
 
   // At the till it is on the home screen, with the table and the sum. One tap, and both phones know.
   await page.goto('/#/');
-  await expect(page.getByText('Table 4 says ₹100 is paid by UPI')).toBeVisible(LIVE);
+  await expect(page.getByText('Table 4 is paying ₹100 by UPI')).toBeVisible(LIVE);
   await accessible(page, 'table-pay-home');
   await button(page, 'It came, ₹100 from Table 4').click();
-  await expect(page.getByText('Table 4 says ₹100 is paid by UPI')).toBeHidden();
+  await expect(page.getByText('Table 4 is paying ₹100 by UPI')).toBeHidden();
   for (const each of [first, second]) {
     await expect(each.getByText('The restaurant has received ₹100.')).toBeVisible(LIVE);
     await expect(bill(each)).toContainText('Still to pay₹194');
   }
 
-  // The second says so without having paid. A waiter looks at the bill and sees no money.
+  // The second goes to pay and does not. A waiter looks at the bill and sees no money.
   await signIn(page, WAITER);
   await button(second, 'Pay ₹194 by UPI').click();
-  await button(second, 'Tell staff I paid ₹194').click();
   await page.goto(billPage);
-  await expect(page.getByText('Table 4 says ₹194 is paid by UPI')).toBeVisible(LIVE);
+  await expect(page.getByText('Table 4 is paying ₹194 by UPI')).toBeVisible(LIVE);
   await accessible(page, 'table-pay-till');
   await button(page, 'It did not come').click();
   await expect(second.getByText(/The restaurant has not got ₹194 yet/)).toBeVisible(LIVE);
@@ -156,8 +154,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await button(second, 'Another amount').click();
   await second.getByLabel('Amount').fill('40');
   await button(second, 'Pay ₹40 by UPI').click();
-  await button(second, 'Tell staff I paid ₹40').click();
-  await expect(page.getByText('Table 4 says ₹40 is paid by UPI')).toBeVisible(LIVE);
+  await expect(page.getByText('Table 4 is paying ₹40 by UPI')).toBeVisible(LIVE);
   await post(page, '/api/docks/payments/payments', {
     ...{ billId: billPage.split('/').at(-1), method: 'upi', amountPaise: 4_000 },
     ...{ duePaise: 19_400, more: false, tenderedPaise: null, reference: null, shareIndex: null },
@@ -165,7 +162,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await page.goto('/#/');
   await button(page, 'It came, ₹40 from Table 4').click();
   await expect(button(page, 'It came, ₹40 from Table 4')).toBeHidden();
-  await page.getByText('Table 4 says ₹40 is paid by UPI').click();
+  await page.getByText('Table 4 is paying ₹40 by UPI').click();
   await expect(page.getByText(/A UPI payment of ₹40 is written down already/)).toBeVisible();
   await accessible(page, 'table-pay-maybe-taken');
   await button(page, 'Yes, it is counted').click();
@@ -173,9 +170,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
 
   // Then they do pay, the waiter confirms it on the bill, and the bill is paid.
   await button(second, 'Pay ₹154 by UPI').click();
-  await expect(page.getByText('Table 4 is paying ₹154 by UPI now')).toBeVisible(LIVE);
-  await button(second, 'Tell staff I paid ₹154').click();
-  await expect(page.getByText('Table 4 says ₹154 is paid by UPI')).toBeVisible(LIVE);
+  await expect(page.getByText('Table 4 is paying ₹154 by UPI')).toBeVisible(LIVE);
   await button(page, '₹154 came').click();
   await expect(page.getByText('Paid', { exact: true })).toBeVisible();
   for (const each of [first, second]) {

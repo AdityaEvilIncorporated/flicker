@@ -5,8 +5,9 @@ import { takePayment, type Done } from './changes';
 import { duePaise, lockGroupOf, moneyOf, refuse, tellTable, type Act, type Money } from './store';
 
 /**
- * What guests say they paid by UPI from their own phone. Nothing here sees a bank account, so it only
- * ever asks staff to look. Staff record the payment, by the same rules as any other.
+ * Guests who went to pay by UPI from their own phone. Nothing here sees a bank account, and a guest
+ * cannot say that they paid: from the moment they start, staff are asked to look. Staff record the
+ * payment, by the same rules as any other.
  */
 
 /** How long somebody who went to their UPI app keeps others at the table from paying the same. */
@@ -23,10 +24,9 @@ export const claimsOf = (tx: Tx, { tenantId }: TenantSession, groupId: string): 
     .where(and(eq(c.tenantId, tenantId), eq(c.groupId, groupId)))
     .orderBy(asc(c.startedAt), asc(c.id));
 
-/** Somebody is paying it now, or said that they did and waits for staff. */
+/** Somebody went to pay it just now. Later staff still have to answer, but the table is not stuck. */
 export const isHolding = (claim: Claim, at: Date): boolean =>
-  claim.closedAt === null &&
-  (claim.saidAt !== null || at.getTime() - claim.startedAt.getTime() < PAYING_MS);
+  claim.closedAt === null && at.getTime() - claim.startedAt.getTime() < PAYING_MS;
 
 /** Staff looked and the money is there. Not any more once that payment was taken back. */
 export const isReceived = (claim: Claim, { payments }: Money): boolean =>
@@ -52,10 +52,10 @@ export const isMaybeTaken = (
       !claims.some((other) => other.paymentId === p.id),
   );
 
-/** What a bill's page shows to staff: who is paying, and who waits for a look at the bank. */
-export const forStaff = (claims: readonly Claim[], money: Money, at: Date) =>
+/** What a bill's page shows to staff: whose money they have to look for. */
+export const forStaff = (claims: readonly Claim[], money: Money) =>
   claims
-    .filter((claim) => isHolding(claim, at))
+    .filter((claim) => claim.closedAt === null)
     .map((claim) => ({
       id: claim.id,
       placeName: claim.placeName,
@@ -65,7 +65,7 @@ export const forStaff = (claims: readonly Claim[], money: Money, at: Date) =>
       maybeTaken: isMaybeTaken(claim, money, claims),
     }));
 
-/** Everybody who said that they paid and has no answer, the one who waits longest first. */
+/** Everybody who went to pay and has no answer, the one who waits longest first. */
 export async function listSaid(tx: Tx, { tenantId }: TenantSession) {
   const b = t.bills;
   const rows = await tx

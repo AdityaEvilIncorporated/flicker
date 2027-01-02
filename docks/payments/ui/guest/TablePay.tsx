@@ -210,23 +210,11 @@ const Note = ({
 
 function Claim({ claim, isPaid }: { claim: GuestClaim; isPaid: boolean }) {
   const sum = rupees(claim.amountPaise);
-  const who = claim.mine ? 'You' : 'Someone at your table';
   if (claim.state === 'received') {
     return isPaid ? null : <Note icon={CircleCheck}>The restaurant has received {sum}.</Note>;
   }
-  if (claim.state === 'said') {
-    return (
-      <Note icon={Hourglass}>
-        {who} said {sum} was paid. Your waiter now checks that it came.
-      </Note>
-    );
-  }
   if (claim.state === 'paying' && !claim.mine) {
-    return (
-      <Note icon={Hourglass}>
-        {who} is paying {sum} now.
-      </Note>
-    );
+    return <Note icon={Hourglass}>Someone at your table is paying {sum} now.</Note>;
   }
   return null;
 }
@@ -320,7 +308,7 @@ function Choose({
   );
 }
 
-/** They went to their UPI app. It tells this page nothing, so they say how it went. */
+/** They went to their UPI app. It tells this page nothing, so staff look whether the money came. */
 function Paying({
   bill,
   claim,
@@ -340,11 +328,11 @@ function Paying({
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string>();
   const { run, busy } = useOneAtATime();
-  const tell = (how: 'said' | 'stop') =>
+  const stop = () =>
     run(
       async () => {
         setProblem(undefined);
-        await callServer(`${path}/claims/${claim.id}/${how}`, {
+        await callServer(`${path}/claims/${claim.id}/stop`, {
           ...{ method: 'POST', timeoutMs: ANSWER_MS, quiet: true, body: {} },
         });
         reload();
@@ -355,7 +343,7 @@ function Paying({
   return (
     <section aria-label={`Paying ${sum}`} className="flex flex-col gap-4">
       <p>
-        Pay {sum} to {bill.seller} in your UPI app, then come back here.
+        Pay {sum} to {bill.seller} in your UPI app.
       </p>
       <a
         href={link}
@@ -389,10 +377,8 @@ function Paying({
           </Button>
         )}
       </div>
-      <Button block busy={busy} onClick={() => void tell('said')}>
-        Tell staff I paid {sum}
-      </Button>
-      <Button block look="secondary" disabled={busy} onClick={() => void tell('stop')}>
+      <Note icon={Hourglass}>Your waiter checks that {sum} came.</Note>
+      <Button block look="secondary" busy={busy} onClick={() => void stop()}>
         I did not pay
       </Button>
       <Problem text={problem} />

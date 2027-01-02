@@ -104,7 +104,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   const whole = async (tx: Tx, session: TenantSession, group: Group, money: Money) => ({
     ...(await viewOf(tx, session, group, money)),
-    claims: forStaff(await claimsOf(tx, session, group.id), money, now()),
+    claims: forStaff(await claimsOf(tx, session, group.id), money),
   });
 
   async function change(
@@ -159,7 +159,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     );
   });
 
-  /** Guests who said on their phone that they paid by UPI, and wait for somebody to look. */
+  /** Guests who went to pay by UPI on their phone, and wait for somebody to look. */
   app.get('/claims', mayCollect, async (c) => {
     const session = deps.getSession(c);
     return c.json({ claims: await deps.dataDb.withTenant(session, (tx) => listSaid(tx, session)) });
@@ -400,7 +400,6 @@ export function createPaymentsDock({
         'POST /claims/:id/confirm',
         'POST /claims/:id/answer',
         // A guest who was paying when it became read-only.
-        'POST /claims/:id/said',
         'POST /claims/:id/stop',
       ],
     },

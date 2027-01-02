@@ -121,6 +121,7 @@ export const claims = pgTable('dk_payments_claims', {
   amountPaise: paise('amount_paise').notNull(),
   shareIndex: integer('share_index'),
   startedAt: time('started_at').notNull(),
+  /** When staff were asked to look: as soon as the guest goes to pay. */
   saidAt: time('said_at'),
   closedAt: time('closed_at'),
   outcome: text('outcome').$type<Outcome>(),

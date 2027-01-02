@@ -53,7 +53,7 @@ function useAnswer(onDone: () => void) {
   };
 }
 
-/** On a bill: the guests who say they paid it by UPI, or are doing so now. */
+/** On a bill: the guests who are paying it by UPI. */
 export function BillClaims({
   claims,
   duePaise,
@@ -83,10 +83,7 @@ export function BillClaims({
           >
             <p>
               <span className="block text-title">
-                {claim.placeName}{' '}
-                {claim.saidAt === null
-                  ? `is paying ${sum} by UPI now`
-                  : `says ${sum} is paid by UPI`}
+                {claim.placeName} is paying {sum} by UPI
               </span>
               {isVoid
                 ? 'This bill is void. If the money came, send it back from your UPI app.'
@@ -121,17 +118,15 @@ export function BillClaims({
                     <Button busy={busy} onClick={() => void confirm(claim)}>
                       {sum} came
                     </Button>
-                    {claim.saidAt !== null && (
-                      <Button
-                        look="secondary"
-                        busy={busy}
-                        onClick={() =>
-                          void answer(claim, 'not_arrived', `${claim.placeName} is asked to check`)
-                        }
-                      >
-                        It did not come
-                      </Button>
-                    )}
+                    <Button
+                      look="secondary"
+                      busy={busy}
+                      onClick={() =>
+                        void answer(claim, 'not_arrived', `${claim.placeName} is asked to check`)
+                      }
+                    >
+                      It did not come
+                    </Button>
                   </>
                 )}
               </div>
@@ -161,7 +156,7 @@ export default function ClaimsPart({ canChange }: PartProps) {
           >
             <IndianRupee aria-hidden className="size-5 shrink-0" />
             <span className="min-w-0 grow break-words">
-              {claim.placeName} says {rupees(claim.amountPaise)} is paid by UPI
+              {claim.placeName} is paying {rupees(claim.amountPaise)} by UPI
             </span>
             {(!device || !canChange || over === claim.id) && (
               <ChevronRight aria-hidden className="size-5 shrink-0" />
