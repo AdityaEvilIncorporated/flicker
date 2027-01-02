@@ -24,7 +24,7 @@ import {
   type OrderPage,
   type Service,
 } from './model';
-import { useRing } from './ring';
+import { useRingHere } from './ringing';
 
 const STAGE_WORDS = {
   draft: 'Draft',
@@ -128,7 +128,7 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
 
   const disputes = calls.data?.disputes ?? [];
   const openCalls = calls.data?.calls.filter((c) => c.takenByStaffId === null) ?? [];
-  useRing([
+  useRingHere([
     ...(waiting.data?.mayDecide ? waiting.data.orders.map((o) => o.orderId) : []),
     ...openCalls.filter((c) => c.ringsForMe).map((c) => c.callId),
   ]);

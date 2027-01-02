@@ -4,7 +4,6 @@ import { BellRing, Check, Hand } from 'lucide-react';
 import { Header, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import { CALL_REASONS, ORDERS_HREF, QR_PATH, waited, type Call, type Calls } from './model';
 import { Disputes } from './OrderList';
-import { useRing } from './ring';
 
 const URGENT = new Set(['waiters', 'manager']);
 
@@ -17,14 +16,6 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
   const now = useNow();
   const toast = useToast();
   const { run, busy } = useAction(() => reload());
-
-  const ringing = [
-    ...(data?.calls.filter((c) => c.takenByStaffId === null && c.ringsForMe) ?? []).map(
-      (c) => c.callId,
-    ),
-    ...(data?.overdueOrders.filter((o) => o.ringsForMe) ?? []).map((o) => o.orderId),
-  ];
-  useRing(ringing);
 
   if (!data) return <Waiting what="the calls" error={error} reload={() => reload()} />;
 
