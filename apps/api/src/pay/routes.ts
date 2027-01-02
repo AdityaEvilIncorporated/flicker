@@ -3,7 +3,7 @@ import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { PayError } from './razorpay';
+import { PayError, SIGNATURE } from './razorpay';
 import type { PayDesk } from './service';
 
 /** Where the payment service sends its messages. Signed, so without Origin and record id. */
@@ -91,7 +91,11 @@ export function mountPay(app: Hono<StationEnv>, { desk, staff }: PayOptions): vo
 
   app.post(PAY_MESSAGES.path, async (c) => {
     const body = c.get('rawBody') ?? new Uint8Array();
-    if (!desk.service.isFromService(body, c.req.header('x-razorpay-signature') ?? '')) {
+    const signature = c.req.header('x-razorpay-signature') ?? '';
+    if (!desk.service.isFromService(body, signature)) {
+      // One word, so that a wrong secret can be told from a message of somebody else.
+      const why = signature === '' ? 'missing' : !SIGNATURE.test(signature) ? 'malformed' : 'wrong';
+      c.get('logger').warn('pay.message_refused', { eventType: why });
       throw new AppError('FORBIDDEN');
     }
     let parsed: z.infer<typeof message> | undefined;

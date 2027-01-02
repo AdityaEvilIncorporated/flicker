@@ -20,7 +20,8 @@ vi.setConfig({ testTimeout: 30_000 });
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
 const mail = createTestEmailAdapter();
-const logger = createLogger({ write: () => undefined });
+const lines: string[] = [];
+const logger = createLogger({ write: (line) => void lines.push(line) });
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -919,6 +920,26 @@ describe('messages', () => {
       },
     };
     expect((await message(paid, 'other')).status).toBe(403);
+    // The log says why in one word, and nothing of the signature.
+    const refused = () =>
+      lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter(({ event }) => event === 'pay.message_refused')
+        .map(({ eventType }) => eventType);
+    expect(refused()).toEqual(['wrong']);
+    for (const signature of [undefined, 'not-a-signature']) {
+      const res = await fetch(`http://127.0.0.1:${api.port}/api/pay/messages`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(signature === undefined ? {} : { 'x-razorpay-signature': signature }),
+        },
+        body: '{}',
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(refused()).toEqual(['wrong', 'missing', 'malformed']);
+    expect(lines.join('')).not.toContain('not-a-signature');
     expect((await message(paid)).status).toBe(200);
     clock += 5 * MINUTE;
     await r.work();
