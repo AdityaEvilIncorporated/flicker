@@ -142,6 +142,7 @@ describe('a card', () => {
     const body = JSON.parse(text);
     expect(body).toEqual({
       restaurant: 'Cafe',
+      docks: expect.any(Array),
       // The same for all cards here. It opens nothing.
       mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       card: {
