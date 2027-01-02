@@ -66,14 +66,22 @@ For the release itself: no database step, `infra/server` is unchanged, so no `se
 
 - **Guests pay by UPI from the table** (T-140). They see their own party's bill on their phone and pay straight to the restaurant. Nothing here can see that money, so a bill is paid only once staff tap that it came. It needs the restaurant's UPI ID under Payments.
 - **Restaurants pay their plan by hand.** "Your plan" shows what is due and a "Pay" button. Autopay is a choice of its own and off for everybody until one real monthly charge has worked. A real Rs 10 payment by hand and its refund went through on the live site, for a made-up restaurant. Three days before a trial ends the owner gets an email.
-- `docs/REAL-PAYMENTS.md` has the steps for real payments. Each of them is the owner's. "Take real money" is off until the owner turns it on.
+- `docs/REAL-PAYMENTS.md` has the steps for real payments. Each of them is the owner's. The owner has done parts A and B, and "Take real money" is on since 2 January. Part C, the autopay trial, is open.
 - The smoke test asks for up to a minute before it says that a missing file is answered wrongly.
 
 Its two database steps, 0103 in the control database and 1413 for restaurant data, were tried on a restored backup first. By its author going back to `v1.3.2` is safe; nobody has tried it. `infra/` is unchanged, so there was no `server.sh setup`; part A of `docs/REAL-PAYMENTS.md` has one of its own.
 
+The next release, not live yet: pull requests 191, 194, 195, 197 and 198.
+
+- **A punch card that is a pleasure** (PR 191). Stamps land one after the other, and a filled card turns over to its reward. A tap ends it, and nothing moves for who asks their phone for less motion.
+- **Guests start and find their card at the table.** The menu, QR ordering and the page of an order show the guest's own card, or a way to start one with a first name only. A phone number is refused there on purpose: anyone can type somebody else's. Two cards of one guest can't be joined yet.
+- `server.sh settings` says at the end whether the payment keys went along.
+
+It has no database step, and `infra/` is the same but for a test.
+
 ## 4. Open work, in this order
 
-1. The next release: PR 191 with the rest of the punch card work, and the WhatsApp sending (steps 1701 and 0104) when it is ready. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. The next release, described at the end of part 3, and the WhatsApp sending (PR 196, steps 1701 and 0104) when it is ready. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.

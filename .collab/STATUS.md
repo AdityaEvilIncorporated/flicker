@@ -1,11 +1,11 @@
 # Status
 
-Updated 2 January 2027, 03:40 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 08:00 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on, and "Take real money" is off. Real restaurants may be approved (D-049).
-**`dev`, not live:** nothing but notes.
-**Open pull requests:** 191, a livelier punch card, for the next release. Its author is adding an easy way to the card from the page at the table. PR 193, Google Wallet, is closed without merging: the owner dropped it.
-**Being built:** follow-ups by WhatsApp that go out by themselves (steps 1701 and, in the control database, 0104).
+**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**`dev`, not live:** the punch card work and clearer steps for real payments, described in `HANDOVER.md`, part 3, "The next release".
+**Open pull requests:** 196, follow-ups by WhatsApp that go out by themselves (steps 1701 and, in the control database, 0104). Three changes from the review are being made.
+**Being built:** nothing else.
 **Broken:** nothing that is known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. The next release: PR 191 with the rest of the punch card work, and the WhatsApp sending when it is ready.
+1. The next release: the punch card work in `dev`, and the WhatsApp sending when it is ready.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
@@ -53,7 +53,7 @@ Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac; stays out o
 
 | No. | What | Needed before |
 |---|---|---|
-| O-5 | Restaurants paying us: the test keys work. Ask Razorpay whether recurring cards, UPI and UPI Autopay are on for the live account, and whether announcing a charge works for cards in test mode. Then live keys and "Take real money" | Online payment |
+| O-5 | Restaurants paying us: paying by hand works with real money. Left is the autopay trial, part C of `docs/REAL-PAYMENTS.md` | Online payment |
 | O-8 | Choose what protects the daily requests at Cloudflare (`infra/edge/README.md`). The lead recommends a domain of our own | Printing QR codes |
 | O-10 | Tries on real phones, each role on the live site | The first real restaurant |
 | O-11 | A trial begins at the approval, not when the owner agrees, so an owner who agrees late loses days. Leave it, or begin it at the yes? | Nothing, a choice |
