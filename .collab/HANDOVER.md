@@ -12,7 +12,7 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.7.0` (`cd60107b`), on the server and the four sites since 2 January, 09:43 IST. `main` is at the same commit. It replaced `v1.6.0` (`6295ced9`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.7.1` (`1705eb15`), on the server and the four sites since 2 January, 11:26 IST. `main` is at the same commit. It replaced `v1.7.0` (`cd60107b`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
 - A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` to `v1.7.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
@@ -95,7 +95,12 @@ Its two database steps, 1602 and 1702, are both for restaurant data and only add
 - Both need the shared number at Meta, so until that is set up nothing changes for anybody.
 - Left for later: a question that a guest tapped is marked as read before the answer has left, and an answer that was on its way when the server stopped says so for good.
 
-Its two database steps, 1703 and 1704, are both for restaurant data and only add. They were tried on a restored backup first. Nobody has tried going back to `v1.6.0`. `infra/` is unchanged. Cloudflare refused one upload of this release, and the same one went through a moment later. The next release tries again by itself (PR 205).
+Its two database steps, 1703 and 1704, are both for restaurant data and only add. They were tried on a restored backup first. Nobody has tried going back to `v1.6.0`. `infra/` is unchanged. Cloudflare refused one upload of this release, and the same one went through a moment later. Since `v1.7.1` a release tries again by itself.
+
+`v1.7.1`, live: pull requests 205 and 206.
+
+- **A bank can take the payment that confirms a card and still refuse the card for autopay.** The owner's page now says so, and the restaurant's Billing in the admin shows the bank's reason. Before, the page said that autopay was approved. What is charged, and when, did not change.
+- No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.0`.
 
 ## 4. Open work, in this order
 
