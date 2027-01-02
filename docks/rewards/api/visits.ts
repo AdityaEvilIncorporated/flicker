@@ -297,6 +297,7 @@ export async function addUse(
       tenantId: session.tenantId,
       id: pick.id,
       offerId: pick.offerId,
+      giftId: pick.giftId,
       amountPaise: pick.amountPaise,
       staffId,
       deviceId,

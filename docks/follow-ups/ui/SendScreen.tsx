@@ -20,6 +20,7 @@ import {
 import { Button, Empty, Loading, Sheet, useToast } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { SentGift } from '../gift';
 import { pageAddress, wholeMessage } from '../rules';
 import { KIND_NAMES, minuteText, nameOf, PATH, SETUP, type DueMessage, type Queue } from './model';
 import { REASONS } from './reasons';
@@ -188,6 +189,7 @@ function SendSheet({ message, onClose }: { message: DueMessage; onClose: () => v
           phone: string;
           name: string | null;
           words: string;
+          gift: SentGift | null;
           link: { place: string; guest: string };
         }>(`${PATH}/messages`, { method: 'POST', body: { id, guestId, kind, about } });
         const { place, guest } = answer.link;
@@ -197,6 +199,7 @@ function SendSheet({ message, onClose }: { message: DueMessage; onClose: () => v
         const text = wholeMessage(answer.words, {
           name: answer.name,
           restaurant: restaurant.name,
+          gift: answer.gift,
           page: pageAddress(dinerAddress(window.location), place, guest),
         });
         setOpened({

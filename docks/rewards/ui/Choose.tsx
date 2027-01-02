@@ -14,7 +14,7 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Field, Loading } from '@flicker/ui';
 import { useEffect, useState } from 'react';
-import { PATH, readWallet, type Choices, type MemberView, type ShownPick } from './model';
+import { dayText, PATH, readWallet, type Choices, type MemberView, type ShownPick } from './model';
 import { REASONS } from './reasons';
 import { pointsText } from './words';
 
@@ -140,12 +140,34 @@ export function Choose({
     );
   }
   if (found?.for !== about) return <Loading />;
-  const { offers, points } = found.choices;
+  const { gifts, offers, points } = found.choices;
   const wanted = typed ?? String(points?.most ?? '');
   const using = points === null ? undefined : wholeNumber(wanted, points.least, points.most);
   return (
     <div className="flex flex-col gap-4">
       <Problem text={problem} />
+      {gifts.length > 0 && (
+        <ul aria-label="Gifts of this guest" className={CARD}>
+          {gifts.map((g) => (
+            <li key={g.giftId}>
+              <button
+                type="button"
+                disabled={busy}
+                className={`${ROW} justify-between disabled:opacity-60`}
+                onClick={() => take({ giftId: g.giftId })}
+              >
+                <span className="flex min-w-0 flex-col">
+                  <span className="break-words text-label-lg">{g.name}</span>
+                  <span className="text-on-surface-variant">
+                    A gift, until {dayText(g.lastDay)}
+                  </span>
+                </span>
+                <span className="shrink-0">{rupees(g.amountPaise)} off</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {offers.length > 0 && (
         <ul aria-label="Offers" className={CARD}>
           {offers.map((o) => (
@@ -198,7 +220,7 @@ export function Choose({
             : `${pointsText(points.has)}, but this bill is too small to use them.`}
         </Hint>
       )}
-      {offers.length === 0 && points === null && (
+      {gifts.length === 0 && offers.length === 0 && points === null && (
         <Hint>No offer fits this bill by itself. Choose the guest, or type a code.</Hint>
       )}
       <form

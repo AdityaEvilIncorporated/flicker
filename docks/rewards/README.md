@@ -36,6 +36,17 @@ and the guest's page is closed.
 
 It needs the internet: a device never saves a bill with an offer by itself.
 
+## Gifts
+
+Another dock can give one guest a gift (`giveGift`): a percentage or an amount, a last day, and a code of six letters
+and digits that works once. Follow-ups puts it in a message, in the same transaction.
+
+- It is its guest's only. Staff type the code under "Coupon code", or choose the guest and see the gift there. The bill
+  then counts as that guest's visit
+- It goes on a bill the way an offer does: a pick, then `useOffer`, where it is checked again under a lock. A bill
+  that is cancelled gives it back
+- `endGift` ends one that the guest was never told about. Gifts are not in the list of offers
+
 ## Points
 
 - **Rules**: one point for each so many rupees, what a point is worth, when points end (months, the same day

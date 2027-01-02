@@ -130,12 +130,29 @@ export const offerTerms = pgTable('dk_rewards_offer_terms', {
   createdAt,
 });
 
+export const gifts = pgTable('dk_rewards_gifts', {
+  ...ids,
+  memberId: uuid('member_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  discountKind: text('discount_kind').$type<DiscountKind>().notNull(),
+  discountValue: paise('discount_value').notNull(),
+  mostPaise: paise('most_paise'),
+  minSpendPaise: paise('min_spend_paise'),
+  lastDay: date('last_day').notNull(),
+  ...by,
+  givenAt: at('given_at').notNull(),
+  endedAt: at('ended_at'),
+  createdAt,
+});
+
 export const picks = pgTable('dk_rewards_picks', {
   ...ids,
   memberId: uuid('member_id'),
   offerId: uuid('offer_id'),
   termsId: uuid('terms_id'),
   points: integer('points'),
+  giftId: uuid('gift_id'),
   name: text('name').notNull(),
   subtotalPaise: paise('subtotal_paise').notNull(),
   orderIds: uuid('order_ids').array().notNull(),
@@ -151,6 +168,7 @@ export const uses = pgTable('dk_rewards_uses', {
   ...ids,
   memberId: uuid('member_id'),
   offerId: uuid('offer_id'),
+  giftId: uuid('gift_id'),
   billId: uuid('bill_id'),
   groupId: uuid('group_id'),
   visitId: uuid('visit_id'),

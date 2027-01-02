@@ -11,8 +11,16 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Empty, Field, PageHeader, Select, TextArea, Toggle, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import { AUTOMATIC_FOOTER, AUTOMATIC_TEXTS, automaticMessage, STOP_BUTTON } from '../automatic';
+import {
+  AUTOMATIC_FOOTER,
+  AUTOMATIC_TEXTS,
+  automaticMessage,
+  STOP_BUTTON,
+  textFor,
+} from '../automatic';
+import { giftName } from '../gift';
 import { FIRST_DAYS, FIRST_HOURS, FIRST_WORDS, wholeMessage } from '../rules';
+import { GiftFields, giftForm, readGift, sampleGift } from './Gift';
 import {
   KIND_LIST,
   KIND_NAMES,
@@ -29,7 +37,9 @@ import { REASONS } from './reasons';
 /** The messages and the rules, or one message: what follows `setup/` says which. */
 export default function SetupScreen({ canChange, rest }: ScreenProps) {
   const templates = useServer<{ templates: Template[] }>(`${PATH}/templates`, { live: true });
-  const rules = useServer<{ rules: Rules; whatsApp: WhatsAppView }>(`${PATH}/rules`);
+  const rules = useServer<{ rules: Rules; whatsApp: WhatsAppView; canGive: boolean }>(
+    `${PATH}/rules`,
+  );
   const [first = ''] = rest.split('/');
   const kind = KIND_LIST.find((k) => k === first);
   const found = templates.data?.templates;
@@ -38,12 +48,15 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
       <NeedsInternet>No internet. Changing this needs a connection.</NeedsInternet>
       {!found ? (
         <Waiting error={templates.error} reload={templates.reload} what="the messages" />
+      ) : kind !== undefined && !rules.data ? (
+        <Waiting error={rules.error} reload={rules.reload} what="the message" />
       ) : kind !== undefined ? (
         <MessageForm
           key={kind}
           kind={kind}
           template={found.find((t) => t.kind === kind)}
           automatic={rules.data?.rules.way === 'automatic'}
+          canGive={rules.data?.canGive === true}
           canChange={canChange}
           onSaved={templates.reload}
         />
@@ -62,7 +75,10 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
                   <a href={`${SETUP}/${k}`} className={`${ROW} justify-between`}>
                     <span className="flex min-w-0 flex-col">
                       <span className="text-label-lg">{KIND_NAMES[k]}</span>
-                      <span className="text-on-surface-variant">{whenText(k, template)}</span>
+                      <span className="text-on-surface-variant">
+                        {whenText(k, template)}
+                        {template?.gift ? `, with ${giftName(template.gift)}` : ''}
+                      </span>
                     </span>
                     <span className="shrink-0 text-on-surface-variant">
                       {template?.active === true ? 'On' : 'Off'}
@@ -76,6 +92,7 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
             <RulesForm
               rules={rules.data.rules}
               whatsApp={rules.data.whatsApp}
+              templates={found}
               canChange={canChange}
               onSaved={rules.reload}
             />
@@ -103,6 +120,7 @@ function MessageForm({
   kind,
   template,
   automatic,
+  canGive,
   canChange,
   onSaved,
 }: {
@@ -110,6 +128,8 @@ function MessageForm({
   template: Template | undefined;
   /** The server sends, and WhatsApp approved the words. */
   automatic: boolean;
+  /** Rewards is on. */
+  canGive: boolean;
   canChange: boolean;
   onSaved: () => void;
 }) {
@@ -124,6 +144,7 @@ function MessageForm({
     words: template?.words ?? FIRST_WORDS[kind],
     hours: String(template?.afterHours ?? FIRST_HOURS),
     days: String(template?.afterDays ?? FIRST_DAYS),
+    gift: giftForm(template?.gift ?? null),
   });
   const set = (changes: Partial<typeof form>) => {
     setForm({ ...form, ...changes });
@@ -131,7 +152,10 @@ function MessageForm({
   };
   const afterHours = wholeNumber(form.hours, 0, 72);
   const afterDays = wholeNumber(form.days, 14, 365);
+  const gift = readGift(form.gift);
+  const shown = canGive && gift ? sampleGift(gift) : null;
   const ok =
+    gift !== undefined &&
     form.words.trim() !== '' &&
     (kind !== 'thank_you' || afterHours !== undefined) &&
     (kind !== 'win_back' || afterDays !== undefined);
@@ -142,7 +166,7 @@ function MessageForm({
       await callServer(`${PATH}/templates`, {
         method: 'POST',
         body: {
-          ...{ id, kind, active: form.active, words: form.words.trim() },
+          ...{ id, kind, active: form.active, words: form.words.trim(), gift },
           ...(kind === 'thank_you' ? { afterHours } : {}),
           ...(kind === 'win_back' ? { afterDays } : {}),
         },
@@ -195,22 +219,33 @@ function MessageForm({
           onChange={(e) => set({ words: e.target.value })}
         />
       )}
+      {canGive ? (
+        <GiftFields
+          form={form.gift}
+          onChange={(next) => set({ gift: next })}
+          disabled={off}
+          mayBeNone
+        />
+      ) : (
+        gift && <Hint>Rewards is off, so this goes without its gift.</Hint>
+      )}
       <section aria-labelledby="example" className="flex flex-col gap-1">
         <h2 id="example" className="text-label-lg">
           How it looks
         </h2>
         <p className="panel p-4 break-words whitespace-pre-line">
           {automatic
-            ? `${automaticMessage(kind, 'Meera', 'your restaurant')}\n\n${AUTOMATIC_FOOTER}`
+            ? `${automaticMessage(kind, { name: 'Meera', restaurant: 'your restaurant', gift: shown })}\n\n${AUTOMATIC_FOOTER}`
             : wholeMessage(form.words, {
                 name: 'Meera',
                 restaurant: 'your restaurant',
                 page: '(link)',
+                gift: shown,
               })}
         </p>
         <Hint>
           {automatic
-            ? `With two buttons: ${AUTOMATIC_TEXTS[kind].button}, and ${STOP_BUTTON}. WhatsApp approved these words, so they cannot be changed here.`
+            ? `With two buttons: ${AUTOMATIC_TEXTS[textFor(kind, shown !== null)].button}, and ${STOP_BUTTON}. WhatsApp approved these words, so they cannot be changed here.`
             : 'The last line is in every message, so that a guest can always stop.'}
         </Hint>
       </section>
@@ -241,11 +276,13 @@ function isReviewLink(text: string): boolean {
 function RulesForm({
   rules,
   whatsApp: { phone, name, limit, sent, stuck, texts },
+  templates,
   canChange,
   onSaved,
 }: {
   rules: Rules;
   whatsApp: WhatsAppView;
+  templates: readonly Template[];
   canChange: boolean;
   onSaved: () => void;
 }) {
@@ -263,7 +300,9 @@ function RulesForm({
   });
   const connected = phone !== null && limit > 0;
   const automatic = form.way === 'automatic';
-  const waiting = KIND_LIST.filter((k) => texts[k] !== 'approved').map((k) => KIND_NAMES[k]);
+  const waiting = templates
+    .filter((m) => m.active && texts[textFor(m.kind, m.gift !== null)] !== 'approved')
+    .map((m) => KIND_NAMES[m.kind]);
   const set = (changes: Partial<typeof form>) => {
     setForm({ ...form, ...changes });
     setId(crypto.randomUUID());

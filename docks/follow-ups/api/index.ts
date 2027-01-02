@@ -6,6 +6,7 @@ import {
   type DockRouteDeps,
   type PageInput,
 } from '@flicker/dock-sdk';
+import { rewardsCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { getCustomers, showCustomerPhone } from '@flicker/station/customers';
@@ -17,6 +18,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import * as t from '../db/schema';
 import { followUpsManifest } from '../manifest';
+import type { TextKey } from '../automatic';
 import { isQuiet } from '../rules';
 import { listDue } from './due';
 import { forgetOldReplies } from './heard';
@@ -28,6 +30,7 @@ import {
   guestInput,
   id as idText,
   messageInput,
+  offerInput,
   rulesInput,
   stopByStaffInput,
   templateInput,
@@ -35,6 +38,7 @@ import {
   visitInput,
 } from './input';
 import { beginMessage, decideMessage, skipMessage } from './messages';
+import { beginOffer, listOffers, planOffers, stopOffer, type Room } from './offers';
 import { registerFollowUpsDinerRoutes, registerFollowUpsPublicRoutes } from './public';
 import { resultsOf } from './results';
 import {
@@ -47,6 +51,7 @@ import {
   refuse,
   viewGuests,
   type Act,
+  type Giving,
   type GuestView,
   type PersonAct,
 } from './store';
@@ -70,7 +75,14 @@ export {
   type Outbox,
   type SendDueOptions,
 } from './sender';
-export { AUTOMATIC_FOOTER, AUTOMATIC_LANGUAGE, AUTOMATIC_TEXTS, STOP_BUTTON } from '../automatic';
+export {
+  AUTOMATIC_FOOTER,
+  AUTOMATIC_LANGUAGE,
+  AUTOMATIC_TEXTS,
+  STOP_BUTTON,
+  TEXT_KEYS,
+  type TextKey,
+} from '../automatic';
 export { KINDS, type Kind } from '../db/schema';
 export type { Result } from './results';
 export type { GuestView, Rules } from './store';
@@ -111,7 +123,7 @@ export interface WhatsAppView {
   readonly sent: number;
   /** Something is wrong at WhatsApp, so nothing goes now. */
   readonly stuck: boolean;
-  readonly texts: Readonly<Partial<Record<t.Kind, 'waiting' | 'approved' | 'refused'>>>;
+  readonly texts: Readonly<Partial<Record<TextKey, 'waiting' | 'approved' | 'refused'>>>;
 }
 /** The server's side of it is in apps/api/src/whatsapp. */
 export type WhatsAppFor = (tenantId: string) => Promise<WhatsAppView>;
@@ -145,13 +157,19 @@ function registerRoutes(
         ...{ tx, session, principal, at: now() },
         staffId: principal.kind === 'staff' ? principal.staffId : null,
         deviceId: principal.kind === 'staff' ? principal.device.id : null,
+        rewards: deps.callDock(c, 'rewards', rewardsCalls, tx),
         log: (activity) => recordActivity(tx, principal, activity),
       }),
     );
   };
-  const look = <T>(c: Ctx, work: (act: Pick<Act, 'tx' | 'session' | 'at'>) => Promise<T>) => {
+  const look = <T>(
+    c: Ctx,
+    work: (act: Pick<Act, 'tx' | 'session' | 'at'> & Giving) => Promise<T>,
+  ) => {
     const session = deps.getSession(c);
-    return deps.dataDb.withTenant(session, (tx) => work({ tx, session, at: now() }));
+    return deps.dataDb.withTenant(session, (tx) =>
+      work({ tx, session, at: now(), rewards: deps.callDock(c, 'rewards', rewardsCalls, tx) }),
+    );
   };
   /** Answers with the body, and tells other screens about the record unless nothing changed. */
   async function change(
@@ -180,7 +198,11 @@ function registerRoutes(
   app.get('/rules', mayServe, async (c) => {
     const view = await whatsApp(deps.getSession(c).tenantId);
     return c.json(
-      await look(c, async (act) => ({ rules: await newestRules(act), whatsApp: view })),
+      await look(c, async (act) => ({
+        ...{ rules: await newestRules(act), whatsApp: view },
+        /** Rewards is on, so a message can bring a gift. */
+        canGive: (await act.rewards.canGive({})).ok,
+      })),
     );
   });
 
@@ -205,8 +227,8 @@ function registerRoutes(
   });
 
   const shownTemplates = async (act: Pick<Act, 'tx' | 'session'>) =>
-    (await newestTemplates(act)).map(({ kind, active, words, afterHours, afterDays }) => ({
-      ...{ kind, active, words, afterHours, afterDays },
+    (await newestTemplates(act)).map(({ kind, active, words, afterHours, afterDays, gift }) => ({
+      ...{ kind, active, words, afterHours, afterDays, gift },
     }));
 
   app.get('/templates', mayServe, async (c) =>
@@ -223,11 +245,11 @@ function registerRoutes(
         .onConflictDoNothing()
         .returning({ id: t.templates.id });
       if (added.length > 0) {
-        const { kind, active } = input;
+        const { kind, active, gift } = input;
         await act.log({
           action: 'follow_ups.message_changed',
           recordId: input.id,
-          details: { kind, active: active ? 1 : 0 },
+          details: { kind, active: active ? 1 : 0, gift: gift === null ? 0 : 1 },
         });
       }
       const body = { templates: await shownTemplates(act) };
@@ -265,7 +287,9 @@ function registerRoutes(
             await getCustomers(tx, session.tenantId, [...new Set(open.map((o) => o.customerId))])
           ).map((p) => [p.id, p]),
         );
-        const active = (await newestTemplates(act)).some((one) => one.active);
+        const active =
+          due.some((one) => one.kind === 'offer') ||
+          (await newestTemplates(act)).some((one) => one.active);
         return {
           way: rules.way,
           quiet: isQuiet(at, rules),
@@ -288,7 +312,7 @@ function registerRoutes(
   app.post('/messages', mayServe, async (c) => {
     const input = await readJson(c, messageInput);
     return change(c, async (act) => {
-      const { message, guest, name, template, repeat } = await beginMessage(act, input, 'tap');
+      const { message, guest, name, words, repeat } = await beginMessage(act, input, 'tap');
       const phone = await showCustomerPhone(act.tx, act.principal, guest.customerId);
       const [place] = await codesForPlaces(act.tx, act.session, [act.session.tenantId]);
       if (phone === null || place === undefined) throw new AppError('CONFLICT');
@@ -296,7 +320,7 @@ function registerRoutes(
         repeat,
         record: guest.id,
         body: {
-          ...{ messageId: message.id, phone, name, words: template.words },
+          ...{ messageId: message.id, phone, name, words, gift: message.gift },
           link: { place: place.code, guest: guest.code },
         },
       };
@@ -317,7 +341,9 @@ function registerRoutes(
     const { sent } = await readJson(c, doneInput);
     return change(c, async (act) => {
       const state = sent ? 'sent' : 'cancelled';
-      const { message, repeat } = await decideMessage(act, messageId, { state });
+      const { message, repeat } = await decideMessage(act, messageId, {
+        ...{ state, didNotGo: !sent },
+      });
       if (!repeat && sent) {
         await act.log({
           action: 'follow_ups.message_sent',
@@ -326,6 +352,43 @@ function registerRoutes(
         });
       }
       return { repeat, record: message.guestId, body: { state } };
+    });
+  });
+
+  // Offers to many
+
+  /** Asked before the transaction begins (L-067). */
+  const roomOf = async (c: Ctx): Promise<Room> => {
+    const view = await whatsApp(deps.getSession(c).tenantId);
+    return {
+      ...{ connected: isConnected(view), approved: view.texts.offer === 'approved' },
+      left: Math.max(view.limit - view.sent, 0),
+    };
+  };
+
+  app.get('/offers', mayManage, async (c) => {
+    const room = await roomOf(c);
+    return c.json(
+      await look(c, async (act) => ({
+        ...{ plan: await planOffers(act, room), offers: await listOffers(act) },
+      })),
+    );
+  });
+
+  app.post('/offers', mayManage, async (c) => {
+    const input = await readJson(c, offerInput);
+    const room = await roomOf(c);
+    return change(c, async (act) => {
+      const { repeat } = await beginOffer(act, input, room);
+      return { repeat, record: input.id, body: { offers: await listOffers(act) } };
+    });
+  });
+
+  app.post('/offers/:id/stop', mayManage, async (c) => {
+    const offerId = idParam(c);
+    return change(c, async (act) => {
+      const { repeat } = await stopOffer(act, offerId);
+      return { repeat, record: offerId, body: { offers: await listOffers(act) } };
     });
   });
 

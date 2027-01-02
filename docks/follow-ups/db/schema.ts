@@ -1,9 +1,15 @@
-import { boolean, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { GiftTerms, SentGift } from '../gift';
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
 
 export const KINDS = ['birthday', 'thank_you', 'win_back'] as const;
 export type Kind = (typeof KINDS)[number];
+/** With the offer that a manager sends to many. */
+export const MESSAGE_KINDS = [...KINDS, 'offer'] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+export const AUDIENCES = ['all', 'regulars', 'away'] as const;
+export type Audience = (typeof AUDIENCES)[number];
 export type Way = 'tap' | 'automatic';
 export type MessageState = 'open' | 'sent' | 'skipped' | 'cancelled' | 'failed';
 export type VisitSource = 'rewards' | 'punch_card' | 'staff' | 'whatsapp';
@@ -31,6 +37,7 @@ export const templates = pgTable('dk_follow_ups_templates', {
   words: text('words').notNull(),
   afterHours: integer('after_hours'),
   afterDays: integer('after_days'),
+  gift: jsonb('gift').$type<GiftTerms>(),
   staffId: uuid('staff_id'),
   createdAt,
 });
@@ -56,12 +63,31 @@ export const visits = pgTable('dk_follow_ups_visits', {
   createdAt,
 });
 
+export const offers = pgTable('dk_follow_ups_offers', {
+  ...ids,
+  audience: text('audience').$type<Audience>().notNull(),
+  gift: jsonb('gift').$type<GiftTerms>().notNull(),
+  staffId: uuid('staff_id'),
+  begunAt: at('begun_at').notNull(),
+  stoppedAt: at('stopped_at'),
+  createdAt,
+});
+
+export const offerGuests = pgTable('dk_follow_ups_offer_guests', {
+  ...ids,
+  offerId: uuid('offer_id').notNull(),
+  guestId: uuid('guest_id').notNull(),
+  createdAt,
+});
+
 export const messages = pgTable('dk_follow_ups_messages', {
   ...ids,
   guestId: uuid('guest_id').notNull(),
-  kind: text('kind').$type<Kind>().notNull(),
+  kind: text('kind').$type<MessageKind>().notNull(),
   about: text('about').notNull(),
-  templateId: uuid('template_id').notNull(),
+  templateId: uuid('template_id'),
+  offerId: uuid('offer_id'),
+  gift: jsonb('gift').$type<SentGift>(),
   way: text('way').$type<Way>().notNull(),
   state: text('state').$type<MessageState>().notNull(),
   problem: text('problem'),

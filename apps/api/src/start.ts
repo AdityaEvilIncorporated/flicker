@@ -1,6 +1,11 @@
 import { control, openDatabase, type Database } from '@flicker/db';
 import { createFollowUpsDock } from '@flicker/dock-follow-ups';
-import { loadTenantDockStates, type DockDefinition } from '@flicker/dock-sdk';
+import {
+  createDockCalls,
+  loadTenantDockStates,
+  oneTransactionAtATime,
+  type DockDefinition,
+} from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
@@ -120,23 +125,27 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       signup: open(urls.auth, 2),
     };
     const given = options.docks ?? [];
+    const calls = createDockCalls(given);
     const numbers =
       whatsApp !== undefined
         ? createWhatsAppDesk({
             // Of its own, so that a slow answer from Meta never holds up the other jobs.
             jobs: open(urls.jobs, 2),
             control: databases.control,
-            dataDb: databases.data,
+            dataDb: oneTransactionAtATime(databases.data),
             meta: whatsApp.meta,
             guestKey: whatsApp.guestKey,
             links: whatsApp.links,
-            async isOn(tenantId) {
-              const found = await loadTenantDockStates(databases.control, { tenantId }, given, {
+            async dockOf(tenantId) {
+              const session = { tenantId };
+              const { states } = await loadTenantDockStates(databases.control, session, given, {
                 ...(options.baseCapabilities !== undefined
                   ? { baseCapabilities: options.baseCapabilities }
                   : {}),
               });
-              return found.states['follow-ups'] === 'on';
+              if (states['follow-ups'] !== 'on') return undefined;
+              return (tx) =>
+                calls.from('follow-ups', { session, states, caller: { kind: 'event' }, tx });
             },
             logger,
             ...(whatsApp.now !== undefined ? { now: whatsApp.now } : {}),
