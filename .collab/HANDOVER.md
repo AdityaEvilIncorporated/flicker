@@ -71,17 +71,18 @@ For the release itself: no database step, `infra/server` is unchanged, so no `se
 
 Its two database steps, 0103 in the control database and 1413 for restaurant data, were tried on a restored backup first. By its author going back to `v1.3.2` is safe; nobody has tried it. `infra/` is unchanged, so there was no `server.sh setup`; part A of `docs/REAL-PAYMENTS.md` has one of its own.
 
-The next release, not live yet: pull requests 191, 194, 195, 197 and 198.
+`v1.5.0`, not live yet: pull requests 191 and 194 to 199.
 
 - **A punch card that is a pleasure** (PR 191). Stamps land one after the other, and a filled card turns over to its reward. A tap ends it, and nothing moves for who asks their phone for less motion.
 - **Guests start and find their card at the table.** The menu, QR ordering and the page of an order show the guest's own card, or a way to start one with a first name only. A phone number is refused there on purpose: anyone can type somebody else's. Two cards of one guest can't be joined yet.
-- `server.sh settings` says at the end whether the payment keys went along.
+- **Follow-ups go out by themselves on WhatsApp** (PR 196), from one number of ours for all restaurants. A guest starts the chat from the menu, an order or their punch card, and that is their yes. Any stop, or another phone number, ends it until the guest starts again. It does nothing until the server has the six values of `docs/WHATSAPP.md` and a superadmin gives the restaurant a monthly limit, which is 0 for all. It was never tried with the real Meta.
+- `server.sh settings` says at the end whether the payment keys and the WhatsApp values went along.
 
-It has no database step, and `infra/` is the same but for a test.
+For the release itself: two new database steps, 0104 in the control database and 1701 for restaurant data. Both only add or allow more, so `v1.4.0` should run with them and going back to it should be safe; nobody has tried either. `infra/server/flicker.sh` knows the new settings. The release does not need it, but `server.sh setup` has to run once before the WhatsApp values are sent. The server goes first, the four sites straight after.
 
 ## 4. Open work, in this order
 
-1. The next release, described at the end of part 3, and the WhatsApp sending (PR 196, steps 1701 and 0104) when it is ready. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. `v1.5.0`, described at the end of part 3. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.
