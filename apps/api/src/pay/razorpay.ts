@@ -94,6 +94,9 @@ export interface RazorpayOptions {
 
 const APPROVAL_SECONDS = 10 * 365 * 24 * 60 * 60;
 
+/** What a signature of the service looks like. */
+export const SIGNATURE = /^[0-9a-f]{64}$/i;
+
 /** Every state the service names. Any other is an error, so that nothing is charged on a guess. */
 const STATES: Readonly<Record<string, Token['status']>> = {
   '': 'waiting',
@@ -206,7 +209,7 @@ export function createRazorpay(options: RazorpayOptions): PayService {
     live: mode === 'live',
     keyId,
     isFromService(body, signature) {
-      if (!/^[0-9a-f]{64}$/i.test(signature)) return false;
+      if (!SIGNATURE.test(signature)) return false;
       const expected = createHmac('sha256', webhookSecret).update(body).digest();
       return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
     },

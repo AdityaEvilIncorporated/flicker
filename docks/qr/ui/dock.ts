@@ -36,6 +36,17 @@ export default defineDockUi({
   ],
   atPin: () => import('./staff/AtPin'),
   parts: [
+    // Guests who wait sound on every page, also on a kitchen screen that is used as the till.
+    {
+      slot: 'app.always',
+      roles: ['owner', 'manager', 'waiter', 'cashier'],
+      load: () => import('./staff/Ring'),
+    },
+    {
+      slot: 'app.kitchen-screen',
+      roles: ['owner', 'manager', 'waiter', 'cashier'],
+      load: () => import('./staff/Ring'),
+    },
     {
       slot: 'home.needs',
       roles: ['owner', 'manager', 'waiter', 'cashier'],

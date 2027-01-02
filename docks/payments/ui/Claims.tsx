@@ -1,9 +1,10 @@
-import { callServer, useDevice, useRing, useServer, type PartProps } from '@flicker/dock-sdk/ui';
+import { callServer, useDevice, useServer, type PartProps } from '@flicker/dock-sdk/ui';
 import { Button, useToast } from '@flicker/ui';
 import { ChevronRight, IndianRupee } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ANSWER_MS, Problem, problemText, refusalOf, useWork } from './common';
 import { billHref, PAYMENTS_PATH, rupees, type Claim } from './model';
+import { useRingHere } from './ringing';
 
 interface Said extends Claim {
   readonly billId: string;
@@ -148,7 +149,7 @@ export default function ClaimsPart({ canChange }: PartProps) {
   const { data, reload } = useServer<{ claims: Said[] }>(`${PAYMENTS_PATH}/claims`, { live: true });
   const device = useDevice();
   const claims = data?.claims ?? [];
-  useRing(claims.map((claim) => claim.id));
+  useRingHere(claims.map((claim) => claim.id));
   const { busy, problem, over, confirm } = useAnswer(() => reload());
   return (
     <>

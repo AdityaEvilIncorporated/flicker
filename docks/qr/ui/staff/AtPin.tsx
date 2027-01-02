@@ -1,8 +1,7 @@
-import { callServer, type AtPinProps } from '@flicker/dock-sdk/ui';
+import { callServer, useRing, type AtPinProps } from '@flicker/dock-sdk/ui';
 import { BellRing } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { needWords } from './model';
-import { useRing } from './ring';
 
 const LOOK_MS = 15_000;
 const NONE = { orders: 0, calls: 0 };
