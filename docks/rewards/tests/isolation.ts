@@ -69,6 +69,15 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_rewards_gifts: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ member_id: randomUUID(), code: `GIFT${100 + (made += 1)}`, name: '20% off' },
+      ...{ discount_kind: 'percent', discount_value: 20 },
+      ...{ last_day: '2027-01-15', given_at: AT },
+    }),
+    change: { ended_at: AT },
+  },
   dk_rewards_picks: {
     row: (tenantId) => ({
       ...ids(tenantId),

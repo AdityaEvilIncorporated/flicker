@@ -227,7 +227,7 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize(PHONE);
-  const { tenantId } = await setUp(page, 'menu,follow-ups,punch-card');
+  const { tenantId } = await setUp(page, 'menu,follow-ups,punch-card,rewards');
   await lookUp(`/messages?id=${tenantId}&limit=300`);
   const [categoryId, taxId] = [crypto.randomUUID(), crypto.randomUUID()];
   await post(page, '/api/docks/menu/categories', { id: categoryId, record: { name: 'Breakfast' } });
@@ -250,6 +250,9 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
     reward: 'A free tea',
   });
   await thankYou(page);
+  await post(page, `${AT}/templates`, {
+    ...{ id: crypto.randomUUID(), kind: 'birthday', active: true, words: 'Happy birthday!' },
+  });
   await page.goto(setup);
   const byItself = page.getByRole('switch', { name: 'Send by itself' });
   await expect(byItself).toBeEnabled();
@@ -261,6 +264,14 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
   await checked(page, 'by-itself-on');
   await link(page, /^Thank you/).click();
   await checked(page, 'message-by-itself');
+  await page.getByLabel('Gift', { exact: true }).selectOption({ label: 'A free dish' });
+  await expect(button(page, 'Save message')).toBeDisabled();
+  await page.getByLabel('Dish', { exact: true }).fill('kulfi');
+  await page.getByLabel('Its price').fill('120');
+  await expect(page.getByText(/next visit: Free kulfi\. Show the code KQ7M3P by/)).toBeVisible();
+  await checked(page, 'message-with-gift');
+  await button(page, 'Save message').click();
+  await expect(link(page, /^Thank you.*with Free kulfi.*On$/)).toBeVisible();
 
   await addGuest(page, 'Staff guest');
   const code = (await ownPage(page)).place;
@@ -320,6 +331,83 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
   await page.goto(guests);
   await link(page, /Gets messages$/).click();
   await expect(page.getByText('14 May')).toBeVisible();
+
+  // The server thanked them by itself, with a code that Rewards knows.
+  await expect(async () => {
+    await phone.reload();
+    await expect(phone.getByText('Free kulfi')).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await checked(phone, 'guest-gift');
+  const gift = (await phone.getByText(/^[A-Z0-9]{6}$/).textContent()) ?? '';
+  const answer = await call(page, '/api/docks/rewards/picks', {
+    ...{ id: crypto.randomUUID(), subtotalPaise: 50_000, what: { code: gift } },
+  });
+  expect(answer).toMatchObject({ pick: { name: 'Free kulfi', amountPaise: 12_000 } });
+});
+
+test('an offer goes to the guests who agreed, and its code comes off one bill', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize(PHONE);
+  await withoutWhatsApp(page);
+  await setUp(page, 'orders,billing,rewards,follow-ups');
+  await post(page, '/api/docks/billing/tax', {
+    ...{ regime: 'regular', typedTaxClass: 'gst_5', roundToRupee: true },
+    ...{ discountLimitPercent: 10, serviceCharge: null },
+  });
+  const offers = '/#/d/follow-ups/offers';
+  await page.goto(offers);
+  await expect(page.getByText('No offer sent yet')).toBeVisible();
+  await checked(page, 'no-offers');
+  await addGuest(page, 'Dev', NUMBER);
+  await button(page, 'They agree to messages').click();
+  await button(page, 'They said yes').click();
+  await expect(page.getByText('Gets messages', { exact: true })).toBeVisible();
+
+  await page.goto(offers);
+  await button(page, 'New offer').click();
+  await page.getByRole('radio', { name: /^Regulars/ }).check();
+  await expect(button(page, 'No guests to send it to')).toBeDisabled();
+  await page.getByRole('radio', { name: /^Everybody/ }).check();
+  await page.getByLabel('Percent', { exact: true }).fill('25');
+  await page.getByLabel('At most (optional)').fill('200');
+  await expect(page.getByText(/For you: 25% off, up to ₹200\./)).toBeVisible();
+  await checked(page, 'new-offer');
+  await button(page, 'Send to 1 guest').click();
+  await expect(heading(page, 'Send to 1 guest?')).toBeVisible();
+  await checked(page, 'offer-sure');
+  await button(page, 'Send the offer').click();
+  await expect(page.getByText('0 of 1 sent')).toBeVisible();
+  await checked(page, 'offers');
+
+  await page.goto(send);
+  await button(page, /^Dev/).click();
+  const text = new URL(await openInWhatsApp(page)).searchParams.get('text') ?? '';
+  const code = /Show the code ([A-Z0-9]{6}) by/.exec(text)?.[1] ?? '';
+  expect(code).not.toBe('');
+  await button(page, 'Sent').click();
+  await page.goto(offers);
+  await expect(page.getByText('1 of 1 sent')).toBeVisible();
+
+  // Nobody has to look for the guest: the code says whose it is.
+  for (const used of [false, true]) {
+    await page.goto('/#/d/billing/bills');
+    await page.goto('/#/d/billing/bills/new');
+    await page.getByLabel('Item', { exact: true }).fill('Thali');
+    await page.getByLabel('Price', { exact: true }).fill('400');
+    await button(page, 'Add item').click();
+    await button(page, 'Offer or points').click();
+    await page.getByLabel('Coupon code').fill(code.toLowerCase());
+    await button(page, 'Use code').click();
+    if (used) {
+      await expect(page.getByRole('alert')).toContainText('This gift was used already.');
+    } else {
+      await button(page, 'Make bill for ₹315').click();
+      const bill = page.getByRole('region', { name: /^Bill / });
+      await expect(bill.getByText('Discount 25%')).toBeVisible();
+    }
+  }
 });
 
 test('a file adds guests, and never undoes a stop', async ({ page }) => {

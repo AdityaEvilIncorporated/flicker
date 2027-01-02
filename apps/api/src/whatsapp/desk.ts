@@ -3,17 +3,19 @@ import { control, type Database, type TenantSession, type Tx } from '@flicker/db
 import {
   asksToStop,
   findOwnMessage,
-  KINDS,
   noteReply,
   noteReport,
   noteStop,
   openChat,
   sendDue,
   startCodeIn,
+  TEXT_KEYS,
   type Outbox,
   type WhatsAppFor,
 } from '@flicker/dock-follow-ups';
+import { rewardsCalls } from '@flicker/schemas';
 import { AppError, type SafeLogger } from '@flicker/station';
+import type { CallDock } from '@flicker/station/events';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { aboutCode, GUEST_STOPPED, MetaError, type Answer, type MetaService } from './meta';
 import type { Heard, Incoming } from './messages';
@@ -57,8 +59,11 @@ export interface DeskOptions {
   readonly guestKey: string;
   /** The diner app's address. */
   readonly links: string;
-  /** Whether the restaurant has the feature on. */
-  readonly isOn: (tenantId: string) => Promise<boolean>;
+  /**
+   * Undefined when the restaurant has the feature off. Else how the dock asks others, with their
+   * switches as they are now. `dataDb` must be one that allows it (`oneTransactionAtATime`).
+   */
+  readonly dockOf: (tenantId: string) => Promise<((tx: Tx) => CallDock) | undefined>;
   readonly logger: SafeLogger;
   readonly now?: () => Date;
 }
@@ -104,7 +109,7 @@ export function createWhatsAppDesk({
   meta,
   guestKey,
   links,
-  isOn,
+  dockOf,
   logger,
   now = () => new Date(),
 }: DeskOptions): WhatsAppDesk {
@@ -153,13 +158,13 @@ export function createWhatsAppDesk({
         await meta.register(pin);
       }
       const texts = { ...(await meta.texts()) };
-      for (const kind of KINDS) {
-        texts[kind] ??= await meta.addText(kind).catch((err: unknown) => {
+      for (const key of TEXT_KEYS) {
+        texts[key] ??= await meta.addText(key).catch((err: unknown) => {
           if (err instanceof MetaError && ['text', 'guest'].includes(err.about)) return 'refused';
           throw err;
         });
       }
-      const waits = KINDS.some((kind) => texts[kind] !== 'approved');
+      const waits = TEXT_KEYS.some((key) => texts[key] !== 'approved');
       const checkAt = later(waits ? CHECK_WAITING_MS : CHECK_READY_MS);
       const { numberId } = meta;
       await save({
@@ -289,7 +294,11 @@ export function createWhatsAppDesk({
     if (place === undefined) return say(message, { text: WORDS.oldCode });
     const { tenantId, outletId } = place;
     const tenant = await nameOf(tenantId);
-    if (tenant?.status !== 'active' || tenant.limit === 0 || !(await isOn(tenantId))) {
+    if (
+      tenant?.status !== 'active' ||
+      tenant.limit === 0 ||
+      (await dockOf(tenantId)) === undefined
+    ) {
       return say(message, { text: WORDS.notHere });
     }
     await open(tenantId, phone, at);
@@ -452,11 +461,13 @@ export function createWhatsAppDesk({
       // Refused for another restaurant a moment ago.
       if (number.pausedUntil !== null && number.pausedUntil > now()) return;
       const tenant = await nameOf(tenantId);
-      if (tenant === undefined || tenant.limit === 0 || !(await isOn(tenantId))) return;
+      if (tenant === undefined || tenant.limit === 0) return;
+      const callsIn = await dockOf(tenantId);
+      if (callsIn === undefined) return;
       const month = monthOf(now());
       const outbox: Outbox = {
         restaurant: tenant.name,
-        kinds: KINDS.filter((kind) => number.texts[kind] === 'approved'),
+        texts: TEXT_KEYS.filter((key) => number.texts[key] === 'approved'),
         reserve: () => reserve(tenantId, month),
         giveBack: () => giveBack(tenantId, month),
         async send(message) {
@@ -466,13 +477,16 @@ export function createWhatsAppDesk({
         },
       };
       const session = { tenantId };
-      const result = await sendDue({ dataDb, session, outbox, now, mayGoOn });
+      const result = await sendDue({
+        ...{ dataDb, session, outbox, now, mayGoOn },
+        rewards: (tx) => callsIn(tx)('rewards', rewardsCalls),
+      });
       if (result.account !== undefined) await pause(result.account);
       else if (result.sent > 0 && number.pausedFor !== null) {
         await save({ pausedUntil: null, pausedFor: null });
       }
       if (result.texts.length > 0) {
-        const broken = Object.fromEntries(result.texts.map((kind) => [kind, 'refused']));
+        const broken = Object.fromEntries(result.texts.map((key) => [key, 'refused' as const]));
         // Asked again later, as WhatsApp can open a text again.
         await save({ texts: { ...number.texts, ...broken }, checkAt: later(PAUSE_MS) });
       }

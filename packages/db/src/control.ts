@@ -463,9 +463,8 @@ export const whatsappNumber = pgTable('whatsapp_number', {
   name: text('name'),
   problem: text('problem'),
   texts: jsonb('texts')
-    .$type<
-      Partial<Record<'birthday' | 'thank_you' | 'win_back', 'waiting' | 'approved' | 'refused'>>
-    >()
+    /** By the names that Follow-ups has for its texts. */
+    .$type<Partial<Record<string, 'waiting' | 'approved' | 'refused'>>>()
     .notNull(),
   checkAt: timestamp('check_at', { withTimezone: true }).notNull(),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),

@@ -4,6 +4,7 @@ import { newPublicCode } from '@flicker/station/public';
 
 const ids = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID() });
 const AT = '2026-12-28T06:30:00Z';
+const GIFT = { what: 'amount', paise: 5000, minSpendPaise: null, days: 14 };
 
 /**
  * One entry per table. `pnpm check` runs these and fails when a table has none. Links are checked
@@ -43,6 +44,17 @@ export const isolationCases: IsolationCases = {
     }),
     // The harness changes one column. What was decided needs its time too, so this is the one left.
     change: { provider_id: 'made-up' },
+  },
+  dk_follow_ups_offers: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ audience: 'all', gift: GIFT, begun_at: AT },
+    }),
+    change: { stopped_at: AT },
+  },
+  dk_follow_ups_offer_guests: {
+    row: (tenantId) => ({ ...ids(tenantId), offer_id: randomUUID(), guest_id: randomUUID() }),
+    change: {},
   },
   dk_follow_ups_feedback: {
     row: (tenantId) => ({

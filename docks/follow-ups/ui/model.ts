@@ -1,26 +1,41 @@
 import type { WhatsAppView } from '../api/index';
+import type { OfferPlan, ShownOffer } from '../api/offers';
 import type { Result } from '../api/results';
 import type { GuestView, Rules } from '../api/store';
-import type { Kind, MessageState } from '../db/schema';
+import type { Audience, Kind, MessageKind, MessageState } from '../db/schema';
+import type { GiftTerms } from '../gift';
 
-export type { GuestView, Kind, MessageState, Result, Rules, WhatsAppView };
+export type {
+  Audience,
+  GuestView,
+  Kind,
+  MessageKind,
+  MessageState,
+  OfferPlan,
+  Result,
+  Rules,
+  ShownOffer,
+  WhatsAppView,
+};
 
 export const PATH = '/api/docks/follow-ups';
 export const SEND = '#/d/follow-ups/send';
 export const GUESTS = '#/d/follow-ups/guests';
+export const OFFERS = '#/d/follow-ups/offers';
 export const SETUP = '#/d/follow-ups/setup';
 
 /** In the order in which they are set up. */
-export const KIND_NAMES: Readonly<Record<Kind, string>> = {
+export const KIND_NAMES: Readonly<Record<MessageKind, string>> = {
   thank_you: 'Thank you',
   win_back: 'We miss you',
   birthday: 'Birthday',
+  offer: 'Offer',
 };
 export const KIND_LIST = ['thank_you', 'win_back', 'birthday'] as const;
 
 export interface DueMessage {
   readonly guestId: string;
-  readonly kind: Kind;
+  readonly kind: MessageKind;
   readonly about: string;
   readonly name: string | null;
 }
@@ -39,6 +54,7 @@ export interface Template {
   readonly words: string;
   readonly afterHours: number | null;
   readonly afterDays: number | null;
+  readonly gift: GiftTerms | null;
 }
 
 export const nameOf = ({ name, deleted = false }: { name: string | null; deleted?: boolean }) =>

@@ -33,7 +33,20 @@ the limit, the hours and the day are checked again, under a lock, when a message
 2. The screen shows the text and opens WhatsApp with it. Staff press Send there
 3. They say whether it went (`POST /messages/:id/done`). "Not sent" gives the message back. What is decided stays
 
-The row holds no text, name or number. Every message ends with a line we add, with the link to the guest's page.
+The row holds no name or number, and no text but what a gift promised. Every message ends with a line we add, with the link to the guest's page.
+
+## Gifts, and offers to many
+
+With Rewards on, a message can bring a gift: percent off, rupees off or a free dish, for 1 to 90 days (`gift.ts`).
+Rewards makes a code for that one guest in the transaction that begins the message, and takes it off one bill. A free
+dish is its price off the bill: staff add the dish themselves. **A message that did not go ends its code**, so nobody can
+open messages to collect codes. While Rewards is off a message goes without its gift.
+
+A manager can also send an **offer** to everybody who agreed, to regulars (3 days or more here in 90) or to those not here
+for 45 days. The screen shows the number of messages and the cost first, and the server refuses to go above that number.
+Who gets it is settled then (`dk_follow_ups_offer_guests`). From there it is one more kind of message that is due, after
+the others, for 7 days: consent, hours and the limits for a guest are checked again for each one. By itself it goes only to
+guests who opened the chat, and not beyond what is left of the month's limit. It can be stopped, but what went stays valid.
 
 ## The guest's page
 
@@ -88,12 +101,13 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 | `GET /stopped`, `POST /upload` | At most 100 rows at a time, safe to send again |
 | `GET /rules`, `/templates`, and `POST` | Each change is a new row |
 | `GET /chat`, `/chat/open` under `/api/public/<place>` | Whether the button shows, and the way to WhatsApp |
+| `GET /offers`, `POST /offers`, `/offers/:id/stop` | The plan with numbers and cost, the last 20, a new one |
 | `GET /feedback`, `POST /feedback/:id/seen`, `GET /results` | |
 
 ## Not here yet
 
 - Sales from guests who came back. Results count visits, not money
-- Gifts with a message, and an offer to many guests
+- How many gifts were used. Rewards knows it, and no screen shows it
 - Messages in several languages. A restaurant can write its own words in any of them
 - A new address for one guest's page, if somebody else got hold of it
 

@@ -1,10 +1,12 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { rewardsCalls } from '@flicker/schemas';
+import { AppError } from '@flicker/station';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { memberOfPick, takePick } from './offers';
 import { spendPoints } from './points';
-import { groupIdOf, lock, lockMember, openUses, Refused, type Act } from './store';
+import { addGift, endGift } from './gifts';
+import { groupIdOf, joinAndLock, lock, lockMember, openUses, Refused, type Act } from './store';
 import { addUse, endUse, visitFor } from './visits';
 
 /** What the dock that makes the bill may ask. Billing waits for the answer, so it is never asked back. */
@@ -55,6 +57,36 @@ export const rewardsOffer = (now: () => Date) =>
           if (!(err instanceof Refused)) throw err;
           return no(err.refusal.reason === 'offer_changed' ? 'offer_changed' : 'offer_ended');
         }
+      },
+    },
+    canGive: { staff: 'any_role', answer: async () => ({ ok: true, value: {} }) },
+    giveGift: {
+      staff: 'customers.phone',
+      async answer({ tx, session, caller }, { customerId, name, discount, ...terms }) {
+        const person = caller.kind === 'staff' ? caller.principal : undefined;
+        const act: Act = {
+          ...{ tx, session, at: now() },
+          staffId: person?.kind === 'staff' ? person.staffId : null,
+          deviceId: person?.kind === 'staff' ? person.device.id : null,
+        };
+        try {
+          const member = await joinAndLock(act, customerId);
+          const { code } = await addGift(act, member, {
+            ...{ name, discount, lastDay: terms.lastDay },
+            ...{ mostPaise: terms.mostPaise, minSpendPaise: terms.minSpendPaise },
+          });
+          return { ok: true, value: { code } };
+        } catch (err) {
+          if (!(err instanceof AppError) || err.code !== 'NOT_FOUND') throw err;
+          return { ok: false, refusal: { reason: 'not_found' } } as const;
+        }
+      },
+    },
+    endGift: {
+      staff: 'customers.phone',
+      async answer({ tx, session }, { code }) {
+        await endGift({ tx, session }, code, now());
+        return { ok: true, value: {} };
       },
     },
     readVisit: {

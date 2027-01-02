@@ -4,7 +4,7 @@ import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { stopMessagesFromGuest } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import { confirmVisit, PERSONAL } from '@flicker/station/public';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import * as t from '../db/schema';
 import { followUpsManifest } from '../manifest';
@@ -31,6 +31,23 @@ const answersOn = async ({ tx, session }: Ask, guest: Guest, day: string) => {
     .where(and(eq(f.tenantId, session.tenantId), eq(f.guestId, guest.id), eq(f.day, day)));
   return row;
 };
+
+/** What they were promised and can still bring. Whether it was used only Rewards knows. */
+async function giftsOf({ tx, session }: Ask, guest: Guest, day: string) {
+  const m = t.messages;
+  const rows = await tx
+    .select({ gift: m.gift })
+    .from(m)
+    .where(
+      and(
+        ...[eq(m.tenantId, session.tenantId), eq(m.guestId, guest.id)],
+        inArray(m.state, ['open', 'sent']),
+        sql`${m.gift} ->> 'lastDay' >= ${day}`,
+      ),
+    )
+    .orderBy(desc(m.begunAt), desc(m.id));
+  return rows.flatMap((r) => r.gift ?? []);
+}
 
 /**
  * A guest's own page, for whoever has the address. That may be a stranger, so it says nothing about
@@ -89,6 +106,7 @@ export function registerFollowUpsPublicRoutes(
         gettingMessages: person.messages.agreed,
         // Only whether it is missing, so that a stranger with the address learns no day.
         mayAddBirthday: person.messages.agreed && guest.birthday === null,
+        gifts: await giftsOf(act, guest, businessDate(now())),
         answeredToday: (await answersOn(act, guest, businessDate(now()))) !== undefined,
         reviewUrl,
       };

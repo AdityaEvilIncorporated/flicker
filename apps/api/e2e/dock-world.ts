@@ -49,8 +49,8 @@ const pretendMeta: MetaService = {
   number: async () => ({ phone: '+91 90000 99999', name: 'Sample Messages', registered: true }),
   subscribe: async () => undefined,
   register: async () => undefined,
-  texts: async () => ({ thank_you: 'approved', win_back: 'approved', birthday: 'waiting' }),
-  addText: async () => 'waiting',
+  texts: async () => ({ birthday: 'waiting' }),
+  addText: async () => 'approved',
   send: async ({ id }) => ({ ok: true, id: `wamid.${id}` }),
   answer: async () => undefined,
 };
@@ -146,7 +146,7 @@ export async function startDockWorld(port: number) {
     emailAdapter,
     whatsApp: {
       ...{ meta: pretendMeta, guestKey: '0'.repeat(64), links: 'http://127.0.0.1:4174' },
-      now: byDay,
+      ...{ now: byDay, everyMs: 1_000 },
     },
     name: 'Public Name',
     logger: createLogger({ write: () => undefined }),

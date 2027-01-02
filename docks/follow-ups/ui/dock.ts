@@ -22,6 +22,14 @@ export default defineDockUi({
       load: () => import('./GuestsScreen'),
     },
     {
+      path: 'offers',
+      allOutlets: true,
+      title: 'Offers by message',
+      group: 'guests',
+      roles: MANAGERS,
+      load: () => import('./OffersScreen'),
+    },
+    {
       path: 'feedback',
       allOutlets: true,
       title: 'Feedback',
