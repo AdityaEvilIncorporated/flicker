@@ -6,6 +6,7 @@ import {
   CASHIER,
   heading,
   link,
+  lookUp,
   MANAGER,
   OWNER,
   post,
@@ -56,6 +57,19 @@ const thankYou = (page: Page) =>
     ...{ id: crypto.randomUUID(), kind: 'thank_you', active: true, afterHours: 0 },
     words: 'Hi {name}, thank you for coming to {restaurant}.',
   });
+/** The codes in the address that the guest whose page is open gets in a message. */
+const ownPage = (page: Page) =>
+  page.evaluate(
+    async (path) => {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': crypto.randomUUID() },
+        body: '{}',
+      });
+      return (await res.json()) as { place: string; guest: string };
+    },
+    `${AT}/guests/${page.url().split('/').pop() ?? ''}/link`,
+  );
 async function addGuest(page: Page, name: string, phone?: string) {
   await page.goto(send);
   await page.goto(guests);
@@ -205,6 +219,107 @@ test('a guest agrees, is thanked, answers in private and stops', async ({ page, 
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByText('1 sent, 0 came back, 1 answered, 1 stopped')).toBeVisible();
   await checked(page, 'results');
+});
+
+test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize(PHONE);
+  const { tenantId } = await setUp(page, 'menu,follow-ups,punch-card');
+  await lookUp(`/messages?id=${tenantId}&limit=300`);
+  const [categoryId, taxId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await post(page, '/api/docks/menu/categories', { id: categoryId, record: { name: 'Breakfast' } });
+  await post(page, '/api/docks/menu/taxes', {
+    id: taxId,
+    record: { name: 'GST 5%', taxClass: 'gst_5' },
+  });
+  await post(page, '/api/docks/menu/items', {
+    id: crypto.randomUUID(),
+    record: {
+      ...{ categoryId, taxId, photoId: null, name: 'Idli', description: null, diet: 'veg' },
+      ...{ soldBy: 'piece', channels: ['dine_in'], variants: [], groups: [], parts: [] },
+      prices: { pricePaise: 4_000, parcelPaise: null, deliveryPaise: null },
+    },
+  });
+  await post(page, '/api/docks/punch-card/rules', {
+    id: crypto.randomUUID(),
+    active: true,
+    stampsNeeded: 5,
+    reward: 'A free tea',
+  });
+  await thankYou(page);
+  await page.goto(setup);
+  const byItself = page.getByRole('switch', { name: 'Send by itself' });
+  await expect(byItself).toBeEnabled();
+  await checked(page, 'by-itself-off');
+  await byItself.click();
+  await button(page, 'Save rules').click();
+  await expect(page.getByText('WhatsApp has not approved these yet: Birthday.')).toBeVisible();
+  await byItself.scrollIntoViewIfNeeded();
+  await checked(page, 'by-itself-on');
+  await link(page, /^Thank you/).click();
+  await checked(page, 'message-by-itself');
+
+  await addGuest(page, 'Staff guest');
+  const code = (await ownPage(page)).place;
+  const phone = await (await browser.newContext({ viewport: PHONE })).newPage();
+  await phone.goto(`${DINER}/#/d/menu/view/${code}`);
+  const start = link(phone, 'Get messages on WhatsApp');
+  await expect(start).toBeVisible();
+  await start.scrollIntoViewIfNeeded();
+  await checked(phone, 'start-chat');
+  // Our own address, which leads on to WhatsApp. A browser cannot be kept from following it there.
+  const ours = (await start.getAttribute('href')) ?? '';
+  expect(ours).toMatch(/^\/api\/public\//);
+  const on = await phone.request.get(`${DINER}${ours}`, { maxRedirects: 0 });
+  const address = new URL(on.headers()['location'] ?? '');
+  expect(address.origin + address.pathname).toBe('https://wa.me/919000099999');
+  const text = address.searchParams.get('text') ?? '';
+  expect(text).toContain('messages from Cafe');
+
+  // The guest presses Send there, and WhatsApp tells the server.
+  const sent = await fetch('http://127.0.0.1:3000/api/whatsapp/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: '200000001',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: '100000001' },
+                messages: [
+                  {
+                    ...{ id: `wamid.${crypto.randomUUID()}`, from: `91${NUMBER}`, type: 'text' },
+                    ...{ timestamp: String(Math.floor(Date.now() / 1000)), text: { body: text } },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  expect(sent.status).toBe(200);
+  await page.goto(guests);
+  await link(page, /Gets messages$/).click();
+  await expect(page.getByText('Gets messages', { exact: true })).toBeVisible();
+  const to = await ownPage(page);
+  await phone.goto(`${DINER}/#/d/follow-ups/you/${to.place}/${to.guest}`);
+  await phone.getByLabel('Day', { exact: true }).selectOption('14');
+  await phone.getByLabel('Month', { exact: true }).selectOption('05');
+  await checked(phone, 'own-birthday');
+  await button(phone, 'Save birthday').click();
+  await expect(phone.getByText('Your birthday is saved.')).toBeVisible();
+  await page.goto(guests);
+  await link(page, /Gets messages$/).click();
+  await expect(page.getByText('14 May')).toBeVisible();
 });
 
 test('a file adds guests, and never undoes a stop', async ({ page }) => {

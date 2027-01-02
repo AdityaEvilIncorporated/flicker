@@ -1,4 +1,4 @@
-import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { DinerSlot, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { copyText } from '@flicker/dock-sdk/counter';
 import { dayInWords, rupees } from '@flicker/dock-sdk/counter/words';
 import { Button, Empty, ErrorState, Loading, QrDisplay } from '@flicker/ui';
@@ -218,6 +218,7 @@ function Card({ place, card: code }: Kept) {
       </p>
       <QrDisplay value={window.location.href} label="Code of your card" />
       <SendOn restaurant={restaurant} />
+      <DinerSlot name="guest.messages" context={{ code: place }} />
     </div>
   );
 }

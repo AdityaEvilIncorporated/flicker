@@ -330,6 +330,7 @@ export function Ordering({
           onCall={() => setCalling(true)}
         />
       )}
+      {page === 'orders' && <DinerSlot name="guest.messages" context={{ code }} only={docks} />}
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}
 
       {page === 'menu' && theCart.items.length > 0 && (

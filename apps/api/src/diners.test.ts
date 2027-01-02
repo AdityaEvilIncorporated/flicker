@@ -728,9 +728,14 @@ describe('every route', () => {
     'GET /api/health/backups',
     'GET /api/health/faults',
     'GET /api/health/logs',
+    // From the button in a message to the guest's page, without looking anything up (T-122).
+    'GET /api/m/:link',
     'GET /api/public/:code',
     // One event's quote, for whoever has its address (T-134).
     'GET /api/public/:code/docks/catering/events/:event',
+    // Whether messages go out by themselves here, and the way to our number on WhatsApp (T-122).
+    'GET /api/public/:code/docks/follow-ups/chat',
+    'GET /api/public/:code/docks/follow-ups/chat/open',
     // One guest's page to answer or to stop messages, without anything about who it is (T-122).
     'GET /api/public/:code/docks/follow-ups/guests/:guest',
     // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
@@ -770,6 +775,7 @@ describe('every route', () => {
     'POST /api/visits/:visitId/docks/catering/agree',
     'POST /api/visits/:visitId/docks/catering/change',
     // What a guest says on their own page, and that they want no more messages (T-122).
+    'POST /api/visits/:visitId/docks/follow-ups/birthday',
     'POST /api/visits/:visitId/docks/follow-ups/feedback',
     'POST /api/visits/:visitId/docks/follow-ups/stop',
     // A guest starts an empty card of their own, with a name and never a number (T-089).

@@ -42,6 +42,7 @@ import { mountBackupAlarm } from './backups';
 import { ENQUIRY_PATH, mountEnquiries } from './enquiries';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
+import { mountMessageLinks, mountWhatsApp, WHATSAPP_MESSAGES, type WhatsAppDesk } from './whatsapp';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -60,6 +61,8 @@ export interface AppOptions extends StationOptions {
   readonly staff?: StaffService;
   /** Payments through the payment service. Left out, restaurants pay as before. */
   readonly pay?: PayDesk;
+  /** The WhatsApp number that writes for every restaurant. Left out, nothing goes out by itself. */
+  readonly whatsApp?: WhatsAppDesk;
   /** Printed codes and diner visits. */
   readonly diners?: DinerService;
   readonly offline?: OfflineService;
@@ -80,6 +83,8 @@ export interface AppOptions extends StationOptions {
   readonly backupStatus?: string;
 }
 
+/** The most that WhatsApp puts in one message to us. */
+const WHATSAPP_MAX_BYTES = 3 * 1024 * 1024;
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
 /** A till sends more than one person browsing: every change makes each open screen load again. */
@@ -107,6 +112,8 @@ export function createApp(options: AppOptions) {
     ...options.rateLimit,
     skip: (c) =>
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
+      // Every message makes some reports, all from a few addresses. Each has to be signed.
+      (options.whatsApp !== undefined && c.req.path === WHATSAPP_MESSAGES.path) ||
       (userSkip !== undefined && userSkip(c)),
   };
   const skipRecordIdRoutes = [
@@ -120,9 +127,18 @@ export function createApp(options: AppOptions) {
   const app = createStationApp({
     ...options,
     skipRecordIdRoutes,
-    ...(options.pay !== undefined ? { signedRoutes: [PAY_MESSAGES] } : {}),
+    signedRoutes: [
+      ...(options.pay !== undefined ? [PAY_MESSAGES] : []),
+      ...(options.whatsApp !== undefined ? [WHATSAPP_MESSAGES] : []),
+    ],
     rateLimit: globalRateLimit,
-    largerBodies: [...(options.largerBodies ?? []), ...largerBodies],
+    largerBodies: [
+      ...(options.largerBodies ?? []),
+      ...largerBodies,
+      ...(options.whatsApp !== undefined
+        ? [{ path: WHATSAPP_MESSAGES.path, maxBytes: WHATSAPP_MAX_BYTES }]
+        : []),
+    ],
   });
 
   const live = options.live ?? createLiveHub();
@@ -235,6 +251,13 @@ export function createApp(options: AppOptions) {
 
   // Register feature routes here (one line per task).
   mountSitePages(app, options.databases.control);
+  mountMessageLinks(app);
+  if (options.whatsApp !== undefined) {
+    mountWhatsApp(app, {
+      desk: options.whatsApp,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  }
   mountEnquiries(app, {
     controlDb: options.databases.control,
     ...(options.now !== undefined ? { now: options.now } : {}),

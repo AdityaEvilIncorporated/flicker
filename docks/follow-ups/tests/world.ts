@@ -8,7 +8,13 @@ import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
-import { createFollowUpsConsumer, createFollowUpsDock, type GuestView } from '../api/index';
+import {
+  createFollowUpsConsumer,
+  createFollowUpsDock,
+  openChat,
+  type GuestView,
+  type WhatsAppView,
+} from '../api/index';
 import { FIRST_WORDS } from '../rules';
 
 /** Noon in India, on a Monday. */
@@ -28,9 +34,15 @@ export interface Listed {
 export function followUpsWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
-  const connected = new Set<string>();
+  /** Restaurants for which the shared number may send, as the server tells it. */
+  const numbers = new Map<string, Partial<WhatsAppView>>();
+  const whatsApp = async (tenantId: string): Promise<WhatsAppView> => ({
+    ...{ phone: '+91 90000 99999', name: 'Sample Messages', limit: 0, sent: 0, stuck: false },
+    texts: { thank_you: 'approved', win_back: 'approved', birthday: 'approved' },
+    ...numbers.get(tenantId),
+  });
   const now = () => clock.now;
-  const dock = createFollowUpsDock({ now, isConnected: async (id) => connected.has(id) });
+  const dock = createFollowUpsDock({ now, whatsApp });
   const consumer = createFollowUpsConsumer({ now });
   const [rewards, punchCard] = [fakeRewards(), fakePunchCard()];
   let world: ReturnType<typeof createTestRestaurants>;
@@ -182,6 +194,23 @@ export function followUpsWorld() {
       clock.now = was;
       return id;
     };
+    /** The guest writes to the shared number with this restaurant's code. */
+    let started = 0;
+    const startChat = (
+      phone: string,
+      at = clock.now,
+      providerId = `wamid.start-${(started += 1)}`,
+    ) =>
+      openChat(
+        world.dataDb,
+        { tenantId },
+        { providerId, phone: `+91${phone}`, body: 'Hi! Code: made up', at, outletId: undefined },
+        clock.now,
+      );
+    /** As the numbers of the guests are made here. */
+    const numberOf = (nth: number) => `90000${String(nth).padStart(5, '0')}`;
+    const mayGoByItself = (view: Partial<WhatsAppView> = {}) =>
+      numbers.set(tenantId, { limit: 100, ...view });
     const stop = ({ guestId }: Pick<GuestView, 'guestId'>) =>
       manager.ok('POST', `/guests/${guestId}/stop`, { id: randomUUID() });
     const deleteGuest = async ({ customerId }: Pick<GuestView, 'customerId'>) => {
@@ -233,12 +262,12 @@ export function followUpsWorld() {
     return {
       ...place,
       ...{ owner, manager, turn, till, setTemplate, setRules, newGuest, visit, stop },
-      ...{ deleteGuest, tell, phoneOf, rows },
+      ...{ deleteGuest, tell, phoneOf, rows, startChat, numberOf, mayGoByItself },
     };
   }
 
   return {
-    ...{ cluster, clock, dock, connected, restaurant, superuser, setSwitch, endTrial },
+    ...{ cluster, clock, dock, restaurant, superuser, setSwitch, endTrial },
     ...{ rewards, punchCard },
     get: () => world,
   };

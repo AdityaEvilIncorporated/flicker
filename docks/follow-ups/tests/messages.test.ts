@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { createWhatsApp, sendDue, type WhatsAppMessage } from '../api/index';
+import {
+  sendDue,
+  type AutomaticAnswer,
+  type AutomaticMessage,
+  type GuestView,
+  type Outbox,
+} from '../api/index';
 import { DAY, followUpsWorld, HOUR, NOON } from './world';
 
 const world = followUpsWorld();
@@ -201,109 +207,159 @@ describe('sending by hand', () => {
 });
 
 describe('the automatic way', () => {
-  const account = {
-    phoneNumberId: '1000001',
-    templates: { thank_you: { name: 'thank_you', language: 'en' } },
-  };
   /** Stands in for WhatsApp: nothing leaves this process. */
-  const pretend = (answer: () => { ok: true; id: string } | { ok: false; problem: string }) => {
-    const got: WhatsAppMessage[] = [];
-    return {
-      got,
-      send: async (message: WhatsAppMessage) => {
+  const pretend = (
+    answer: (message: AutomaticMessage) => AutomaticAnswer | Promise<AutomaticAnswer> = (m) => ({
+      ...{ ok: true, id: `wamid.${m.id}` },
+    }),
+    limit = 100,
+  ) => {
+    const got: AutomaticMessage[] = [];
+    const counts = { sent: 0 };
+    const outbox: Outbox = {
+      kinds: ['thank_you', 'birthday'],
+      restaurant: 'Sample Cafe',
+      reserve: async () => counts.sent < limit && (counts.sent += 1) > 0,
+      giveBack: async () => void (counts.sent -= 1),
+      send: async (message) => {
         got.push(message);
-        return answer();
+        return answer(message);
       },
     };
+    return { got, counts, outbox };
   };
-  const run = (shop: Shop, whatsApp: ReturnType<typeof pretend>) =>
+  const run = (shop: Shop, { outbox }: ReturnType<typeof pretend>, mayGoOn?: () => boolean) =>
     sendDue({
-      ...{ dataDb: world.get().dataDb, session: { tenantId: shop.tenantId }, account, whatsApp },
+      ...{ dataDb: world.get().dataDb, session: { tenantId: shop.tenantId }, outbox },
       now: () => world.clock.now,
+      ...(mayGoOn !== undefined ? { mayGoOn } : {}),
     });
   const automatic = { way: 'automatic' };
+  /** A restaurant that sends by itself, and guests who came and opened its chat. */
+  const open = async (guests = 1) => {
+    const shop = await world.restaurant();
+    shop.mayGoByItself();
+    await shop.setRules(automatic);
+    const people: GuestView[] = [];
+    for (let i = 1; i <= guests; i += 1) {
+      people.push(await shop.newGuest({ name: `Guest ${i}`, agreed: false }));
+      await shop.startChat(shop.numberOf(i), ago(5 * HOUR));
+    }
+    return { shop, people };
+  };
+  const nothing = { sent: 0, failed: 0, texts: [] };
 
-  test('stays locked until WhatsApp is connected', async () => {
+  test('stays locked until we opened it for the restaurant', async () => {
     const shop = await world.restaurant();
     const rules = {
       ...{ id: randomUUID(), mostMessages: 4, fromMinute: 540, toMinute: 1260, reviewUrl: null },
       ...automatic,
     };
     expect(await shop.owner.refused('/rules', rules)).toBe('not_connected');
+    shop.mayGoByItself({ phone: null });
+    expect(await shop.owner.refused('/rules', rules)).toBe('not_connected');
+    shop.mayGoByItself();
     expect(await shop.owner.ok('GET', '/rules')).toMatchObject({
-      ...{ connected: false, rules: { way: 'tap' } },
+      ...{ rules: { way: 'tap' }, whatsApp: { limit: 100 } },
     });
-    world.connected.add(shop.tenantId);
     expect((await shop.owner.ok('POST', '/rules', rules)).rules.way).toBe('automatic');
   });
 
-  test('sends what is due once, only to who agreed, and only in the hours', async () => {
+  test('sends what is due once, only to who opened the chat, and only in the hours', async () => {
     const shop = await world.restaurant();
-    world.connected.add(shop.tenantId);
-    const whatsApp = pretend(() => ({ ok: true, id: 'wamid.made-up' }));
+    shop.mayGoByItself();
+    const whatsApp = pretend();
     await shop.newGuest({ visitedAt: ago(5 * HOUR) });
+    await shop.startChat(shop.numberOf(1), ago(5 * HOUR));
+    // Agreed with the staff, and never wrote to us: only staff may write to them.
+    await shop.newGuest({ name: 'Staff only', visitedAt: ago(5 * HOUR) });
     await shop.newGuest({ name: 'No', agreed: false, visitedAt: ago(5 * HOUR) });
-    // No approved text for this kind.
-    await shop.newGuest({ name: 'Birthday', birthday: '12-28' });
-    expect(await run(shop, whatsApp)).toEqual({ sent: 0, failed: 0 });
+    expect(await run(shop, whatsApp)).toEqual(nothing);
     await shop.setRules(automatic);
     world.clock.now = new Date('2026-12-28T15:30:00Z');
-    expect(await run(shop, whatsApp)).toEqual({ sent: 0, failed: 0 });
+    expect(await run(shop, whatsApp)).toEqual(nothing);
     world.clock.now = NOON;
     const both = await Promise.all([run(shop, whatsApp), run(shop, whatsApp)]);
     expect(both.reduce((n, r) => n + r.sent, 0)).toBe(1);
     await run(shop, whatsApp);
-    expect(whatsApp.got).toMatchObject([{ to: '+919000000001', name: 'Meera' }]);
-    expect(whatsApp.got[0]?.page).toMatch(/^[0-9a-z]{16}\/[0-9a-z]{16}$/);
+    expect(whatsApp.got).toMatchObject([
+      { ...{ to: '+919000000001', guest: 'Meera', restaurant: 'Sample Cafe' }, kind: 'thank_you' },
+    ]);
+    expect(whatsApp.got[0]?.page).toMatch(/^[0-9a-z]{16}-[0-9a-z]{16}$/);
+    expect(whatsApp.counts.sent).toBe(1);
     expect(await shop.rows('messages')).toMatchObject([
-      { state: 'sent', way: 'automatic', provider_id: 'wamid.made-up' },
+      { state: 'sent', way: 'automatic', provider_id: `wamid.${whatsApp.got[0]?.id}` },
     ]);
   });
 
   test('a failed or lost one is never tried again', async () => {
-    const shop = await world.restaurant();
-    world.connected.add(shop.tenantId);
-    await shop.setRules(automatic);
-    await shop.newGuest({ visitedAt: ago(5 * HOUR) });
-    const whatsApp = pretend(() => ({ ok: false, problem: 'no_answer' }));
-    expect(await run(shop, whatsApp)).toEqual({ sent: 0, failed: 1 });
-    expect(await run(shop, whatsApp)).toEqual({ sent: 0, failed: 0 });
-    await shop.newGuest({ name: 'Lost', visitedAt: ago(5 * HOUR) });
-    const crash = { got: [], send: () => Promise.reject(new Error('The server stopped')) };
-    await expect(run(shop, crash as never)).rejects.toThrow('stopped');
+    const { shop } = await open();
+    const whatsApp = pretend(() => ({ ok: false, problem: 'no_answer', about: 'unknown' }));
+    expect(await run(shop, whatsApp)).toMatchObject({ sent: 0, failed: 1 });
+    // It may have gone, so it counts.
+    expect(whatsApp.counts.sent).toBe(1);
+    expect(await run(shop, whatsApp)).toEqual(nothing);
+    await shop.newGuest({ name: 'Lost', agreed: false });
+    await shop.startChat(shop.numberOf(2), ago(5 * HOUR));
+    const crash = pretend(() => Promise.reject(new Error('The server stopped')));
+    await expect(run(shop, crash)).rejects.toThrow('stopped');
     world.clock.now = new Date(NOON.getTime() + HOUR / 2);
-    expect(await run(shop, whatsApp)).toEqual({ sent: 0, failed: 0 });
+    expect(await run(shop, whatsApp)).toEqual(nothing);
     expect(whatsApp.got).toHaveLength(1);
     const problems = (await shop.rows<{ problem: string }>('messages')).map((m) => m.problem);
     expect(problems.sort()).toEqual(['lost', 'no_answer']);
   });
 
-  test('asks Meta as it wants to be asked, and keeps nothing of its words', async () => {
-    const asked: { url: string; init: RequestInit }[] = [];
-    let answer = Response.json({ messages: [{ id: 'wamid.1' }] });
-    const whatsApp = createWhatsApp({
-      ...{ accessToken: 'placeholder', version: 'v0.0' },
-      fetch: async (url, init) => {
-        asked.push({ url: String(url), init: init ?? {} });
-        return answer;
-      },
+  test('who says stop while others get theirs gets nothing', async () => {
+    const { shop, people } = await open(2);
+    const whatsApp = pretend(async (message) => {
+      // The other one stops while this one is on its way.
+      const other = people.find((g) => !message.guest.includes(g.name ?? '-'));
+      if (other !== undefined) await shop.stop(other);
+      return { ok: true, id: 'wamid.one' };
     });
-    const message = {
-      ...{ phoneNumberId: '1000001', to: '+919000000001', name: 'Meera', page: 'a/b' },
-      template: { name: 'thank_you', language: 'en' },
-    };
-    expect(await whatsApp.send(message)).toEqual({ ok: true, id: 'wamid.1' });
-    expect(asked[0]?.url).toBe('https://graph.facebook.com/v0.0/1000001/messages');
-    expect(JSON.parse(String(asked[0]?.init.body))).toMatchObject({
-      ...{ messaging_product: 'whatsapp', to: '919000000001', type: 'template' },
-      template: { name: 'thank_you', language: { code: 'en' } },
-    });
-    answer = Response.json(
-      { error: { code: 131026, message: 'No account for 919000000001' } },
-      { status: 400 },
-    );
-    expect(await whatsApp.send(message)).toEqual({ ok: false, problem: 'meta_131026' });
-    answer = new Response('<html>', { status: 502 });
-    expect(await whatsApp.send(message)).toEqual({ ok: false, problem: 'http_502' });
+    expect(await run(shop, whatsApp)).toMatchObject({ sent: 1 });
+    expect(whatsApp.got).toHaveLength(1);
+    expect(whatsApp.counts.sent).toBe(1);
+  });
+
+  test('a start that is told late does not undo a stop', async () => {
+    const { shop, people } = await open();
+    const [guest] = people as [GuestView];
+    await shop.stop(guest);
+    await shop.startChat(shop.numberOf(1), ago(HOUR));
+    const whatsApp = pretend();
+    expect(await run(shop, whatsApp)).toEqual(nothing);
+    // A new one is a new yes. The same one told again is not.
+    world.clock.now = new Date(Date.now() + 1000);
+    await shop.startChat(shop.numberOf(1), world.clock.now, 'wamid.again');
+    const now = async () =>
+      (await shop.manager.ok('GET', `/guests/${guest.guestId}`)).guest.messages;
+    expect(await now()).toBe('yes');
+    await shop.stop(guest);
+    await shop.startChat(shop.numberOf(1), world.clock.now, 'wamid.again');
+    expect(await now()).toBe('no');
+  });
+
+  test('at the limit, and when the server stops, the rest waits', async () => {
+    const { shop } = await open(3);
+    const two = pretend(undefined, 2);
+    expect(await run(shop, two)).toMatchObject({ sent: 2 });
+    let left = 0;
+    expect(await run(shop, pretend(), () => left-- > 0)).toEqual(nothing);
+    left = 1;
+    expect(await run(shop, pretend(), () => left-- > 0)).toMatchObject({ sent: 1 });
+    expect(await shop.rows('messages')).toHaveLength(3);
+  });
+
+  test('a fault that is ours keeps the message for later', async () => {
+    const { shop } = await open(2);
+    const payment = pretend(() => ({ ok: false, problem: 'payment', about: 'account' }));
+    expect(await run(shop, payment)).toEqual({ ...nothing, account: 'payment' });
+    expect(payment.got).toHaveLength(1);
+    const text = pretend(() => ({ ok: false, problem: 'meta_132015', about: 'text' }));
+    expect(await run(shop, text)).toEqual({ ...nothing, texts: ['thank_you'] });
+    expect([payment.counts.sent, text.counts.sent]).toEqual([0, 0]);
+    expect(await run(shop, pretend())).toMatchObject({ sent: 2 });
   });
 });

@@ -157,6 +157,7 @@ const ACTIONS: Record<string, string> = {
   'platform.ordering_started': 'Ordering in the app turned on again by our team',
   'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'platform.plan_changed': 'Plan changed',
+  'platform.messages_changed': 'Monthly limit for WhatsApp messages changed by our team',
   'platform.read_only': 'Paid features read-only until paid',
   'platform.removal_cancelled': 'Feature kept after all',
   'platform.removal_planned': 'Last day of a feature set',

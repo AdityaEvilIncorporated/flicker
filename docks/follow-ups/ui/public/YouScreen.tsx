@@ -1,12 +1,14 @@
 import { callServer, ServerError, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Empty, ErrorState, Loading, TextArea } from '@flicker/ui';
+import { Button, Empty, ErrorState, Loading, Select, TextArea } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import { RATINGS } from '../look';
+import { DAYS, isDay, MONTHS } from '../model';
 
 interface Answer {
   readonly restaurant: string;
   readonly mayAnswer: boolean;
   readonly gettingMessages: boolean;
+  readonly mayAddBirthday: boolean;
   readonly answeredToday: boolean;
   readonly reviewUrl: string | null;
 }
@@ -42,7 +44,10 @@ export default function YouScreen({ rest }: ScreenProps) {
     );
   }
   /** A visit is opened only now, because the guest does something. */
-  const send = async (what: 'feedback' | 'stop', body: { id: string }) => {
+  const send = async (
+    what: 'feedback' | 'birthday' | 'stop',
+    body: { id: string; birthday?: string },
+  ) => {
     const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
       method: 'POST',
       body: { code: place },
@@ -59,6 +64,9 @@ export default function YouScreen({ rest }: ScreenProps) {
       <h1 className="break-words text-headline">{data.restaurant}</h1>
       {(data.mayAnswer || data.answeredToday) && (
         <Feedback given={data.answeredToday} send={(body) => send('feedback', body)} />
+      )}
+      {data.mayAddBirthday && data.mayAnswer && (
+        <Birthday save={(birthday) => send('birthday', { id: crypto.randomUUID(), birthday })} />
       )}
       {/* The same for everybody, before and after an answer, whatever the answer is. */}
       {data.reviewUrl !== null && (
@@ -163,6 +171,52 @@ function Feedback({
       )}
       <Button type="submit" busy={state === 'busy'} disabled={rating === undefined}>
         Send to the restaurant
+      </Button>
+    </form>
+  );
+}
+
+/** Optional, and without the year. Shown only while the restaurant does not know it. */
+function Birthday({ save }: { save: (birthday: string) => Promise<void> }) {
+  const [month, setMonth] = useState('01');
+  const [day, setDay] = useState('01');
+  const [state, setState] = useState<'open' | 'busy' | 'done'>('open');
+  const [problem, setProblem] = useState<string>();
+  if (state === 'done') return <p role="status">Your birthday is saved.</p>;
+  const ok = isDay(month, day);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setState('busy');
+        setProblem(undefined);
+        save(`${month}-${day}`).then(
+          () => setState('done'),
+          (error: unknown) => {
+            setState('open');
+            setProblem(
+              error instanceof ServerError && error.status === 409
+                ? 'We have a birthday for you already. To change it, tell the staff.'
+                : problemText(error),
+            );
+          },
+        );
+      }}
+    >
+      <h2 className="text-title">When is your birthday?</h2>
+      <p className="text-on-surface-variant">Only if you like. We do not ask for the year.</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Select label="Day" value={day} options={DAYS} onChange={setDay} />
+        <Select label="Month" value={month} options={MONTHS} onChange={setMonth} />
+      </div>
+      {(problem !== undefined || !ok) && (
+        <p role="alert" className="text-error">
+          {ok ? problem : 'There is no such day.'}
+        </p>
+      )}
+      <Button type="submit" look="secondary" busy={state === 'busy'} disabled={!ok}>
+        Save birthday
       </Button>
     </form>
   );

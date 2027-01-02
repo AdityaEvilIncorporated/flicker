@@ -87,6 +87,7 @@ const ACTIONS: Record<string, string> = {
   'pay.settings_changed': 'Changed the ways to pay',
   'ordering.stopped': 'Turned off ordering in the app',
   'ordering.started': 'Turned on ordering in the app again',
+  'messages.limit_changed': 'Changed the monthly limit for WhatsApp messages',
   'message.done': 'Answered a message',
   'message.deleted': 'Deleted a message',
   'site.published': 'Published a site page',
@@ -105,6 +106,7 @@ const ACTIONS: Record<string, string> = {
   'platform.plan_changed': 'Changed features or prices',
   'platform.ordering_stopped': 'Turned off ordering in the app',
   'platform.ordering_started': 'Turned on ordering in the app again',
+  'platform.messages_changed': 'Changed the monthly limit for WhatsApp messages',
   'platform.data_viewed': 'Viewed private data',
 };
 /** A code such as `staff.changed` in words, also for the ones docks add later. */
