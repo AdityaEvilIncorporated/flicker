@@ -1,11 +1,11 @@
 # Status
 
-Updated 2 January 2027, 09:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 11:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.7.0` (`cd60107b`), on the server and the four sites since 2 January, 09:43 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
-**`dev`, not live:** only that a release tries a refused upload to Cloudflare once more by itself (PR 205).
+**Live:** `v1.7.1` (`1705eb15`), on the server and the four sites since 2 January, 11:26 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**`dev`, not live:** nothing but notes.
 **Open pull requests:** none.
-**Being built:** nothing.
+**Being built:** the till rings for a guest's order, call or UPI payment on every page.
 **Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Try stamps, a filled punch card, UPI from the table, and a message with a gift on the live site. They wait for the owner's sign-in code for the test restaurant. Starting a card from the menu works there.
+1. Prove autopay with one real charge (O-5). Tried on the live site with `v1.7.0` and working: stamps and a full punch card, a gift code that is used once, UPI from the table with a made-up UPI ID, the locked till's ring, closing the second outlet, and opening the page with the replies.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
