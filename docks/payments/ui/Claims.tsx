@@ -105,11 +105,13 @@ export function BillClaims({
               </span>
               {isVoid
                 ? 'This bill is void. If the money came, send it back from your UPI app.'
-                : isMore
-                  ? `Only ${rupees(duePaise)} is still to pay. Was this money taken down already?`
-                  : isOver
-                    ? `A UPI payment of ${sum} is written down already. Is it the same money?`
-                    : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
+                : duePaise === 0
+                  ? 'The bill is paid already. Is this money in it?'
+                  : isMore
+                    ? `Only ${rupees(duePaise)} is still to pay. Was this money taken down already?`
+                    : isOver
+                      ? `A UPI payment of ${sum} is written down already. Is it the same money?`
+                      : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
             </p>
             {mayAnswer && (
               <div className="grid grid-cols-2 gap-2">

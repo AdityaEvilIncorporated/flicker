@@ -193,6 +193,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await expect(button(first, 'I did not pay')).toBeVisible();
   await accessible(first, 'table-pay-paid-otherwise');
   // Staff are still asked, as the money may have come as well. One tap clears it.
+  await expect(page.getByText('The bill is paid already. Is this money in it?')).toBeVisible(LIVE);
   await expect(button(page, 'No, it came as well')).toBeVisible(LIVE);
   await accessible(page, 'table-pay-till-paid-otherwise');
   await button(page, 'It did not come').click();
