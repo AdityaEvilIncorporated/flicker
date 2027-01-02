@@ -33,6 +33,8 @@ export interface Token {
   readonly status: 'waiting' | 'confirmed' | 'paused' | 'ending' | 'cancelled' | 'rejected';
   readonly last4: string | null;
   readonly network: string | null;
+  /** Why the bank said no. A code made of its words. */
+  readonly failure?: string | null;
 }
 
 export interface NewOrder {
@@ -110,6 +112,18 @@ const codeText = (raw: unknown) =>
     ? raw.toLowerCase().replaceAll(' ', '_')
     : null;
 
+/** A code of any sentence, for why a bank refused an approval. Long numbers could be a card's. */
+const codeOf = (raw: unknown) =>
+  typeof raw === 'string'
+    ? raw
+        .toLowerCase()
+        .replace(/\d{4,}/g, ' ')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_/, '')
+        .slice(0, 60)
+        .replace(/_$/, '') || null
+    : null;
+
 const withId = z.object({ id: z.string() });
 const payment = z.object({
   id: z.string(),
@@ -125,7 +139,9 @@ const refund = z.object({
   status: z.enum(['pending', 'processed', 'failed']),
 });
 const token = z.object({
-  recurring_details: z.object({ status: z.string().nullish() }).nullish(),
+  recurring_details: z
+    .object({ status: z.string().nullish(), failure_reason: z.unknown().optional() })
+    .nullish(),
   card: z.object({ last4: z.string().nullish(), network: z.string().nullish() }).nullish(),
 });
 const failed = z.object({
@@ -279,6 +295,7 @@ export function createRazorpay(options: RazorpayOptions): PayService {
         status,
         last4: /^\d{4}$/.test(t.card?.last4 ?? '') ? (t.card?.last4 ?? null) : null,
         network: t.card?.network?.slice(0, 30) || null,
+        failure: codeOf(t.recurring_details?.failure_reason),
       };
     },
     async endToken(method, customerId, tokenId) {

@@ -45,6 +45,8 @@ export interface Pay {
     readonly paused: boolean;
     readonly tooLow: boolean;
   } | null;
+  /** The newest approval, when the bank has not confirmed it or has refused it. */
+  readonly approval: { readonly id: string; readonly refused: boolean } | null;
   readonly next: { readonly paise: number; readonly on: string } | null;
   readonly failed: {
     readonly paise: number;
@@ -131,5 +133,11 @@ export const stateText = (p: PaidRow) => {
   }
   return p.counted === false ? 'Paid twice' : 'Paid';
 };
+/** The newest approval that is not autopay. */
+export const approvalText = ({ refused }: NonNullable<Pay['approval']>) =>
+  refused
+    ? 'Your bank did not accept it for monthly payments. Try another card or account.'
+    : 'Your bank has not confirmed it yet. This can take a day. Please do not do it again.';
+
 /** "5 February 2027 and 8 February 2027". */
 export const daysText = (days: readonly string[]) => days.map(dayText).join(' and ');

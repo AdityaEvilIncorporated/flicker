@@ -213,6 +213,18 @@ export function mountPayAdmin(app: Hono<StationEnv>, { access, desk }: PayAdminO
             now === undefined && last?.endedBy
               ? { by: last.endedBy, at: last.updatedAt.toISOString() }
               : null,
+          /** The newest approval that was paid for, when the bank has not said yes to it. */
+          unapproved: (() => {
+            const asked = orders.find((o) => o.kind === 'approval' && o.status === 'paid');
+            const status = approvals.find((a) => a.id === asked?.approvalId)?.status;
+            return asked !== undefined && (status === 'asked' || status === 'failed')
+              ? {
+                  refused: status === 'failed',
+                  reason: asked.failure,
+                  at: (asked.paidAt ?? asked.updatedAt).toISOString(),
+                }
+              : null;
+          })(),
           orders: orders.map((o) => ({
             id: o.id,
             test: !o.live,

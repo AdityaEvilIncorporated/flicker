@@ -712,6 +712,10 @@ export function createPayDesk(options: PayDeskOptions) {
           .update(payApprovals)
           .set({ status: 'failed', checkAt: null, updatedAt: sql`now()` })
           .where(thisApproval(a));
+        // The payment stays paid. Its order has the approval's id, and keeps why there is no autopay.
+        const reason = token.failure ?? token.status;
+        await tx.update(payOrders).set({ failure: reason }).where(thisOrder(a));
+        logger.warn('pay.approval_refused', { eventType: `${token.status}.${reason}` });
         return false;
       }
       if (a.status === 'asked') {
@@ -1307,9 +1311,17 @@ export function createPayDesk(options: PayDeskOptions) {
         .limit(100);
       const refunds = await tx.select().from(payRefunds).where(eq(payRefunds.tenantId, tenantId));
       const cards = await tx
-        .select({ id: payApprovals.id, last4: payApprovals.last4, network: payApprovals.network })
+        .select({
+          id: payApprovals.id,
+          status: payApprovals.status,
+          last4: payApprovals.last4,
+          network: payApprovals.network,
+        })
         .from(payApprovals)
         .where(eq(payApprovals.tenantId, tenantId));
+      // What the bank said to the newest approval that was paid for.
+      const asked = orders.find((o) => o.kind === 'approval' && o.status === 'paid');
+      const answer = cards.find((a) => a.id === asked?.approvalId)?.status;
       const maxPaise = highest(account);
       const next = approval && charge(account, approval);
       const announced = orders.find((o) => o.status === 'waiting' || o.status === 'charging');
@@ -1372,6 +1384,13 @@ export function createPayDesk(options: PayDeskOptions) {
               tooLow: account.monthPaise > approval.maxPaise,
             }
           : null,
+        /** The newest approval is not autopay yet, or the bank refused it this week. */
+        approval:
+          asked !== undefined &&
+          (answer === 'asked' ||
+            (answer === 'failed' && now() - (asked.paidAt ?? asked.updatedAt).getTime() < 7 * DAY))
+            ? { id: asked.id, refused: answer === 'failed' }
+            : null,
         next: plannedFor,
         failed,
         charging: orders.some((o) => o.status === 'charging'),

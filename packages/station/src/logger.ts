@@ -47,6 +47,7 @@ export type SafeLogEvent =
   | 'pay.mail_failed'
   | 'pay.not_counted'
   | 'pay.refund_failed'
+  | 'pay.approval_refused'
   | 'whatsapp.look_failed'
   | 'whatsapp.paused'
   | 'whatsapp.check_failed'
