@@ -54,6 +54,8 @@ restaurant a monthly limit, and a manager switches "Send by itself" on.
 - **The guest starts.** A button in the slot `guest.messages` (menu, order status, punch card, QR orders) opens WhatsApp
   with a text that holds the restaurant's code. Pressing Send there is the yes, for that restaurant only. Only these
   guests get messages by themselves. Staff can still write to others who agreed
+- **That yes ends** with any stop and with another number. A yes that staff save afterwards is not enough: only a new
+  start, from that number (`guests.chat_consent_id`, `standingConsents`)
 - **The number is a setting.** Links lead to `/chat/open`, which forwards to the number of that day
 - **Isolation.** The number is shared, the data is not. `desk.ts` finds whose a message is among the chats that this
   guest opened, and keeps it only there. The control database holds a keyed hash of the guest, never the number. If two restaurants could be

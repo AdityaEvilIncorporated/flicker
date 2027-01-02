@@ -49,7 +49,7 @@ bash scripts/release/server.sh setup
 bash scripts/release/server.sh settings
 ```
 
-Expected: "Settings saved". If one of the six is missing, nothing is sent and it says which. A minute later the server
+Expected: "Settings saved", and at the end "With the WhatsApp values." If one of the six is missing, nothing is sent and it says which. A minute later the server
 asks Meta about the number and sends in its three texts. **Do not make templates by hand**, their names would clash.
 
 ## 4. Tell Meta where to send replies
@@ -89,9 +89,12 @@ Set a limit per restaurant in the admin. It is 0 for all until you do.
 ## Another number later
 
 The number is one setting. Do point 6 of the last step again. Buttons and printed codes lead to an address of ours, which opens the
-number of that day. Who agreed, who stopped and what was written stay. Replies to the old number still arrive and are
-answered from it while it is connected to the same app. Texts belong to a WhatsApp account, so in a new account Meta
-checks them again.
+number of that day. Who agreed, who stopped and what was written stay.
+
+**Add the new number to the same WhatsApp account.** Then the texts stay approved, and replies and STOP to the old
+number still arrive and are answered from it while it is there. The server listens to one account only, so that it
+never answers another product's people. In a new account Meta checks the texts again, and what guests write to the old
+number is not heard, STOP neither. So only go from the test account to the real one before real guests use it.
 
 Guests see a new chat from a number they do not know, so tell them beforehand from the old one if you can.
 

@@ -79,6 +79,8 @@ export interface Answer {
 
 /** Our one number at Meta. */
 export interface MetaService {
+  /** The WhatsApp account that holds our numbers. */
+  readonly businessId: string;
   /** The number that messages go out from. Another one is only another setting. */
   readonly numberId: string;
   isFromMeta(body: Uint8Array, signature: string): boolean;
@@ -176,6 +178,7 @@ export function createMeta({
   const done = z.object({ success: z.literal(true) });
 
   return {
+    businessId,
     numberId,
     isFromMeta(body, signature) {
       const expected = `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;

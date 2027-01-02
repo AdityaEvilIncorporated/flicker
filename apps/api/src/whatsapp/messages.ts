@@ -86,14 +86,18 @@ const readAll = <T>(items: unknown[] | undefined, shape: z.ZodType<T>): T[] =>
     return parsed.success ? [parsed.data] : [];
   });
 
-/** Every number in it is ours: Meta signed it for our app, which has no others. */
-export function readMessage(body: unknown, now: Date): Heard {
+/**
+ * Only what is about our own WhatsApp account. The app at Meta could be joined to another one, and
+ * its guests are not ours to answer. Every number in our account is ours.
+ */
+export function readMessage(body: unknown, businessId: string, now: Date): Heard {
   const heard = { reports: [], replies: [], stops: [], changed: false } as {
     -readonly [K in keyof Heard]: Heard[K];
   };
   const parsed = envelope.safeParse(body);
   if (!parsed.success) return heard;
-  for (const { changes } of parsed.data.entry) {
+  for (const { id, changes } of parsed.data.entry) {
+    if (id !== businessId) continue;
     for (const change of changes) {
       if (CHANGES.has(change.field)) heard.changed = true;
       if (change.field !== 'messages' && change.field !== 'user_preferences') continue;

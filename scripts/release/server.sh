@@ -105,9 +105,7 @@ settings() {
       wa+="WHATSAPP_$key_name=$value"$'\n'
     fi
   done
-  if [ -z "$wa" ]; then
-    echo 'No WhatsApp values in the vault, so no message goes out by itself.' >&2
-  elif [ -n "$wa_missing" ]; then
+  if [ -n "$wa" ] && [ -n "$wa_missing" ]; then
     echo "Not in the vault, so nothing was sent:$wa_missing" >&2
     return 1
   fi
@@ -145,6 +143,14 @@ about_payments() {
   fi
 }
 
+about_whatsapp() {
+  if [[ "$1" == *WHATSAPP_TOKEN=* ]]; then
+    echo 'With the WhatsApp values.'
+  else
+    echo 'Without the WhatsApp values, so no message goes out by itself.'
+  fi
+}
+
 case "${1:-}" in
   setup)
     confirm "This prepares the real server with the files of $(git log -1 --format='%h, %cs')."
@@ -158,6 +164,7 @@ case "${1:-}" in
     all=$(set -e; settings)
     printf '%s\n' "$all" | on_server 'sudo flicker settings'
     about_payments "$all"
+    about_whatsapp "$all"
     ;;
   install)
     option=${2:-}

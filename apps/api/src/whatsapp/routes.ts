@@ -58,7 +58,7 @@ export function mountWhatsApp(
       return c.json({ ok: true });
     }
     // All of it is kept before the answer. After a failure Meta sends the whole message again.
-    await desk.heard(readMessage(parsed, new Date(now())));
+    await desk.heard(readMessage(parsed, meta.businessId, new Date(now())));
     return c.json({ ok: true });
   });
 }

@@ -1,9 +1,12 @@
 -- Messages that the server sends by itself: what became of each, and what guests answer (T-122).
 
--- When the guest last opened our chat on WhatsApp for this restaurant. Only those who did can get a
--- message that no person sends.
-ALTER TABLE dk_follow_ups_guests ADD COLUMN chatted_at timestamptz;
-GRANT UPDATE (chatted_at) ON dk_follow_ups_guests TO flicker_app;
+-- The yes that the guest gave by opening our chat on WhatsApp for this restaurant. Only while that
+-- very yes holds can they get a message that no person sends: not after a stop or another number, even
+-- if staff save a yes again.
+ALTER TABLE dk_follow_ups_guests ADD COLUMN chat_consent_id uuid,
+  ADD FOREIGN KEY (tenant_id, chat_consent_id) REFERENCES customer_consents (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED;
+GRANT UPDATE (chat_consent_id) ON dk_follow_ups_guests TO flicker_app;
 -- Whoever opens it from the restaurant's page is there.
 ALTER TABLE dk_follow_ups_visits DROP CONSTRAINT dk_follow_ups_visits_source_check;
 ALTER TABLE dk_follow_ups_visits ADD CONSTRAINT dk_follow_ups_visits_source_check

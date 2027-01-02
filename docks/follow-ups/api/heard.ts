@@ -5,6 +5,7 @@ import {
   agreeFromGuest,
   findCustomerByPhone,
   holdCustomer,
+  saidNoAfter,
   stopMessagesFromGuest,
 } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
@@ -19,7 +20,6 @@ import {
   joinAndLock,
   lastMessage,
   noteVisit,
-  personOf,
   type Act,
   type Ask,
   type Message,
@@ -122,16 +122,12 @@ const actAt = (tx: Act['tx'], session: TenantSession, at: Date): Act => ({
   ...{ tx, session, at, staffId: null, deviceId: null },
 });
 
-/** A start that was told late must not undo a stop that the guest wrote after it. */
-async function stoppedAfter(
-  { tx, session }: Ask,
-  customerId: string,
-  at: Date,
-  { agreed, since }: { readonly agreed: boolean; readonly since: string | null },
-): Promise<boolean> {
-  if (agreed || since === null) return false;
-  // One on their own page, or through staff. Our clock and WhatsApp's need not agree.
-  if (new Date(since).getTime() > at.getTime() + 10 * 60_000) return true;
+/** A start that was told late must not undo a stop after it, also if staff saved a yes since. */
+async function stoppedAfter({ tx, session }: Ask, customerId: string, at: Date): Promise<boolean> {
+  // WhatsApp tells whole seconds, and its clock is not ours.
+  const moment = new Date(at.getTime() + 5_000);
+  if (await saidNoAfter(tx, session.tenantId, customerId, moment)) return true;
+  // Typed in the chat, it has a time by the same clock.
   const r = t.replies;
   const [stop] = await tx
     .select({ id: r.id })
@@ -258,15 +254,13 @@ export function openChat(
     const page = `${place.code}-${guest.code}`;
     const id = await keep(act, start, { customerId, kind: 'start', isStop: false });
     if (id === undefined) return { isNew: false, page };
-    const { messages } = await personOf(act, guest);
-    if (await stoppedAfter(act, customerId, start.at, messages)) return { isNew: false, page };
-    if (!messages.agreed) {
-      await agreeFromGuest(tx, tenantId, { id, customerId, outletId: start.outletId });
-    }
+    if (await stoppedAfter(act, customerId, start.at)) return { isNew: false, page };
+    // Also when staff saved a yes before: this one is the guest's own, from this number.
+    await agreeFromGuest(tx, tenantId, { id, customerId, outletId: start.outletId });
     const g = t.guests;
     await tx
       .update(g)
-      .set({ chattedAt: start.at })
+      .set({ chatConsentId: id })
       .where(and(eq(g.tenantId, tenantId), eq(g.id, guest.id)));
     await noteVisit(act, guest, { id, source: 'whatsapp', visitedAt: start.at });
     tellScreens(session, followUpsManifest, guest.id);

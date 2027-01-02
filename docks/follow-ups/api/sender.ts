@@ -1,6 +1,6 @@
 import type { Database, TenantSession } from '@flicker/db';
 import { AppError } from '@flicker/station';
-import { phoneForMessage } from '@flicker/station/customers';
+import { phoneForMessage, standingConsents } from '@flicker/station/customers';
 import { codesForPlaces } from '@flicker/station/public';
 import { and, eq, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
@@ -110,7 +110,10 @@ export async function sendDue({
       if ((await newestRules(act)).way !== 'automatic') return undefined;
       const input = { id: crypto.randomUUID(), guestId, kind, about };
       const { message, guest, name } = await beginMessage(act, input, 'automatic');
-      if (guest.chattedAt === null) throw new Refused({ reason: 'no_chat' });
+      const chat = guest.chatConsentId;
+      if (chat === null || !(await standingConsents(act.tx, session.tenantId, [chat])).has(chat)) {
+        throw new Refused({ reason: 'no_chat' });
+      }
       const phone = await phoneForMessage(act.tx, session.tenantId, guest.customerId);
       const [place] = await codesForPlaces(act.tx, session, [session.tenantId]);
       if (phone === null || place === undefined) throw new Refused({ reason: 'no_consent' });

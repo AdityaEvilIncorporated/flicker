@@ -197,7 +197,7 @@ async function restaurant(name: string, { limit = 100 } = {}) {
       tenantId,
     ]);
   return {
-    ...{ tenantId, name, code: code as string, ok, rows, owner: place.owner },
+    ...{ tenantId, name, code: code as string, ok, rows, manager },
     replies: async () => (await rows('replies')).map((r) => r.body as string | null),
     customers: () =>
       dataSql(`SELECT * FROM customers WHERE tenant_id = $1 AND phone IS NOT NULL`, [tenantId]),
@@ -227,7 +227,7 @@ const change = (field: string, value: object, numberId = OLD) => ({
     },
   ],
 });
-const hear = (body: object) => desk.heard(readMessage(body, clock.now));
+const hear = (body: object) => desk.heard(readMessage(body, ACCOUNT, clock.now));
 const seconds = (at: Date) => String(Math.floor(at.getTime() / 1000));
 
 /** A guest's phone. */
@@ -567,6 +567,61 @@ describe('sending', () => {
   });
 });
 
+describe('a yes of the guest holds only for what it was given', () => {
+  /** What staff do on the restaurant's own screens. */
+  const staff = async (shop: Shop, change?: { phone: string }) => {
+    const [customer] = await shop.customers();
+    const id = customer?.id as string;
+    if (change !== undefined) {
+      const res = await shop.manager.send('PATCH', `/api/customers/${id}`, change);
+      expect(res.status).toBe(200);
+    }
+    const guest = (await shop.ok('POST', '/guests/find', { customerId: id })).guest;
+    const path = `/api/docks/follow-ups/guests/${guest.guestId}/agree`;
+    expect((await shop.manager.send('POST', path, { id: randomUUID() })).status).toBe(200);
+  };
+  const sends = async (shop: Shop) => {
+    const before = meta.templates.length;
+    later(4 * HOUR);
+    await desk.work(shop.tenantId);
+    return meta.templates.slice(before).map((m) => m.body.to as string);
+  };
+
+  test('after STOP a yes that staff save brings no automatic message, a new start does', async () => {
+    const shop = await restaurant('Cafe Aam');
+    const guest = phone();
+    const first = new Date(clock.now.getTime() - MINUTE);
+    await guest.start(shop);
+    await guest.write('STOP', { at: new Date(clock.now.getTime() + 1000) });
+    await staff(shop);
+    // One from before the stop, that is told only now.
+    await guest.start(shop, { at: first });
+    expect(await sends(shop)).toEqual([]);
+    clock.now = new Date(NOON.getTime() + HOUR);
+    await guest.start(shop);
+    expect(await sends(shop)).toEqual([guest.digits]);
+  });
+
+  test('a new number never gets what the old one asked for', async () => {
+    const shop = await restaurant('Cafe Aam');
+    const [old, other] = [phone(), phone()];
+    await old.start(shop);
+    await staff(shop, { phone: `+${other.digits}` });
+    expect(await sends(shop)).toEqual([]);
+    clock.now = new Date(NOON.getTime() + HOUR);
+    await other.start(shop);
+    expect(await sends(shop)).toEqual([other.digits]);
+  });
+
+  test('a second yes from staff takes nothing away', async () => {
+    const shop = await restaurant('Cafe Aam');
+    const guest = phone();
+    await guest.start(shop);
+    await staff(shop);
+    expect(await sends(shop)).toEqual([guest.digits]);
+  });
+});
+
 describe('our number', () => {
   test('is set up by itself, and a text that waits is not used', async () => {
     meta.texts.clear();
@@ -649,6 +704,16 @@ describe('what comes from Meta', () => {
     for (const odd of ['{', '[]', '{"object":"page","entry":[]}']) {
       expect((await app().request(path, signed(odd))).status).toBe(200);
     }
+  });
+
+  test('about another WhatsApp account is none of ours', async () => {
+    const shop = await restaurant('Cafe Aam');
+    const guest = phone();
+    const ours = guest.message(guest.text(startText(shop.name, shop.code)));
+    const theirs = { ...ours, entry: ours.entry.map((e) => ({ ...e, id: '200000002' })) };
+    expect((await app().request(path, signed(JSON.stringify(theirs)))).status).toBe(200);
+    expect(meta.messages).toEqual([]);
+    expect(await shop.customers()).toEqual([]);
   });
 
   test('the address is confirmed only with our own word', async () => {

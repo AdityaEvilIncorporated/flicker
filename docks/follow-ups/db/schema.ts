@@ -40,7 +40,7 @@ export const guests = pgTable('dk_follow_ups_guests', {
   customerId: uuid('customer_id').notNull(),
   code: text('code').notNull(),
   birthday: text('birthday'),
-  chattedAt: at('chatted_at'),
+  chatConsentId: uuid('chat_consent_id'),
   ...by,
   createdAt,
 });

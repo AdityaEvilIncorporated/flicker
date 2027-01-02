@@ -42,6 +42,7 @@ function byDay(): Date {
 
 /** Stands in for WhatsApp: nothing leaves this process, and whatever is posted counts as from there. */
 const pretendMeta: MetaService = {
+  businessId: '200000001',
   numberId: '100000001',
   isFromMeta: () => true,
   isOurCheck: () => false,

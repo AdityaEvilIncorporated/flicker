@@ -8,7 +8,8 @@ import {
   type CustomerInput,
   type CustomerSearch,
 } from '@flicker/schemas';
-import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, ilike, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import { confirmActor, type Principal } from '../staff/access';
@@ -499,6 +500,57 @@ export async function agreeFromGuest(
     .onConflictDoNothing()
     .returning({ id: consents.id });
   if (saved.length === 0) throw new AppError('CONFLICT');
+}
+
+/** Which of these yeses still hold: nobody said no for that customer since, whoever said yes again. */
+export async function standingConsents(
+  tx: Tx,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (ids.length === 0) return new Set();
+  const later = alias(consents, 'later');
+  const rows = await tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        ...[eq(consents.tenantId, tenantId), inArray(consents.id, [...ids])],
+        eq(consents.agreed, true),
+        notExists(
+          tx
+            .select({ id: later.id })
+            .from(later)
+            .where(
+              and(
+                ...[eq(later.tenantId, tenantId), eq(later.customerId, consents.customerId)],
+                ...[eq(later.agreed, false), gte(later.at, consents.at)],
+              ),
+            ),
+        ),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Whether they or somebody for them said no after this moment, also if a yes came later. */
+export async function saidNoAfter(
+  tx: Tx,
+  tenantId: string,
+  customerId: string,
+  moment: Date,
+): Promise<boolean> {
+  const [no] = await tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        ...[eq(consents.tenantId, tenantId), eq(consents.customerId, customerId)],
+        ...[eq(consents.agreed, false), gt(consents.at, moment)],
+      ),
+    )
+    .limit(1);
+  return no !== undefined;
 }
 
 /**
