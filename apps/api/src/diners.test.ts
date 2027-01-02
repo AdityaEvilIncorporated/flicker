@@ -752,6 +752,8 @@ describe('every route', () => {
     'GET /api/public/:code/docks/orders/place',
     // The one card whose code is held, without anything about whose it is (T-089).
     'GET /api/public/:code/docks/punch-card/cards/:card',
+    // What a full card earns, which the counter shows too. No guest is named (T-089).
+    'GET /api/public/:code/docks/punch-card/here',
     'GET /api/public/:code/docks/qr/place',
     // The points of the one guest whose code is held, without anything about who it is (T-121).
     'GET /api/public/:code/docks/rewards/guests/:guest',
@@ -776,6 +778,8 @@ describe('every route', () => {
     'POST /api/visits/:visitId/docks/follow-ups/birthday',
     'POST /api/visits/:visitId/docks/follow-ups/feedback',
     'POST /api/visits/:visitId/docks/follow-ups/stop',
+    // A guest starts an empty card of their own, with a name and never a number (T-089).
+    'POST /api/visits/:visitId/docks/punch-card/cards',
     'GET /api/visits/:visitId/docks/payments/table',
     'POST /api/visits/:visitId/docks/payments/claims',
     'POST /api/visits/:visitId/docks/payments/claims/:id/said',

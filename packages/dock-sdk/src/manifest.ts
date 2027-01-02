@@ -228,6 +228,11 @@ export interface PublicRouteDeps {
    * order. Everything else goes on: the menu, calls, and orders already sent.
    */
   readonly isOrderingStopped: (c: Context<StationEnv>) => boolean;
+  /**
+   * The docks with guest pages that are on here. A page with a place for other docks passes it on, so
+   * that the phone asks only those that are there: see `DinerSlot`.
+   */
+  readonly guestDocks: (c: Context<StationEnv>) => readonly string[];
   /** Only for `whenReadOnly.publicPages`: begin nothing new from this page. */
   readonly isReadOnly: (c: Context<StationEnv>) => boolean;
 }

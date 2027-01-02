@@ -17,16 +17,14 @@ export default function ChatPart({ context }: PartProps) {
   const [chat, setChat] = useState<Chat | null>(null);
   useEffect(() => {
     let gone = false;
-    const at = `/api/public/${encodeURIComponent(code)}`;
     const ask = async () => {
-      const { docks } = await callServer<{ docks: readonly string[] }>(at, { quiet: true });
-      if (!docks.includes('follow-ups')) return;
-      const found = await callServer<{ chat: Chat | null }>(`${at}/docks/follow-ups/chat`, {
-        quiet: true,
-      });
+      const found = await callServer<{ chat: Chat | null }>(
+        `/api/public/${encodeURIComponent(code)}/docks/follow-ups/chat`,
+        { quiet: true },
+      );
       if (!gone) setChat(found.chat);
     };
-    // The page is complete without it.
+    // The page is complete without it, also where Follow-ups is off.
     ask().catch(() => undefined);
     return () => {
       gone = true;

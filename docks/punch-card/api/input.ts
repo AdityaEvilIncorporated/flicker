@@ -34,6 +34,9 @@ const birthday = z
   .regex(/^\d\d-\d\d$/)
   .refine((day) => z.iso.date().safeParse(`2000-${day}`).success, 'Not a day of the year');
 
+/** From a guest's own phone. A number is refused, not ignored: see `registerPunchCardDinerRoutes`. */
+export const startInput = z.strictObject({ name: displayName });
+
 /** `id` is the new card's, and the customer's if they are new. */
 export const cardInput = z
   .strictObject({

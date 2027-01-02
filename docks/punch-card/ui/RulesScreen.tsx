@@ -11,7 +11,7 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Field, Toggle, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import { Dots, THEME_NAMES, themeClass, type Theme } from './look';
+import { Stamps, THEME_NAMES, themeClass, type Theme } from './look';
 import { PATH, stampsText, type Rules } from './model';
 import { REASONS } from './reasons';
 
@@ -104,7 +104,7 @@ function Form({
     <>
       <div className={`${themeClass(form.theme)} flex flex-col gap-3`}>
         <p className="text-title">{form.reward.trim() || 'Your reward'}</p>
-        <Dots stamps={2} needed={stampsNeeded ?? 5} />
+        <Stamps stamps={2} needed={stampsNeeded ?? 5} />
         <p>for {stampsText(stampsNeeded ?? 5)}</p>
       </div>
       <div role="group" aria-label="Look of the card" className="grid grid-cols-4 gap-2">

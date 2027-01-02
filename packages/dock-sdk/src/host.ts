@@ -148,6 +148,13 @@ function mountDinerRoutes(
         getSession: getDockSession,
         getPlace: getPublicPlace,
         isOrderingStopped,
+        guestDocks: (c) =>
+          guardOpts.docks.flatMap(({ manifest, ...has }) =>
+            getAllDockStates(c)[manifest.id] === 'on' &&
+            (has.registerPublicRoutes !== undefined || has.registerDinerRoutes !== undefined)
+              ? [manifest.id]
+              : [],
+          ),
         isReadOnly: (c) => getDockState(c) === 'read_only',
       },
     );

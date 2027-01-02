@@ -1127,6 +1127,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
     const off = deps.isOrderingStopped(c);
     // Not paid for: only a guest with an order here may go on.
     const readOnly = deps.isReadOnly(c);
+    const docks = deps.guestDocks(c);
     // The menu's own code is for the whole restaurant, so nobody would know which table calls.
     const calls =
       !readOnly && openPlace.placeId !== session.tenantId && openPlace.placeId !== session.outletId;
@@ -1146,6 +1147,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
         calls,
         off,
         readOnly,
+        docks,
       });
     }
     return c.json({
@@ -1158,6 +1160,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
       calls,
       off,
       readOnly,
+      docks,
     });
   });
 }

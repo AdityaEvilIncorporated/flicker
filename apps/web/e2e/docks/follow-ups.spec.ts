@@ -227,7 +227,7 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize(PHONE);
-  const { tenantId } = await setUp(page, 'menu,follow-ups');
+  const { tenantId } = await setUp(page, 'menu,follow-ups,punch-card');
   await lookUp(`/messages?id=${tenantId}&limit=300`);
   const [categoryId, taxId] = [crypto.randomUUID(), crypto.randomUUID()];
   await post(page, '/api/docks/menu/categories', { id: categoryId, record: { name: 'Breakfast' } });
@@ -242,6 +242,12 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
       ...{ soldBy: 'piece', channels: ['dine_in'], variants: [], groups: [], parts: [] },
       prices: { pricePaise: 4_000, parcelPaise: null, deliveryPaise: null },
     },
+  });
+  await post(page, '/api/docks/punch-card/rules', {
+    id: crypto.randomUUID(),
+    active: true,
+    stampsNeeded: 5,
+    reward: 'A free tea',
   });
   await thankYou(page);
   await page.goto(setup);

@@ -16,7 +16,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 |---|---|---|
 | Base, sign-up, admin (stage 0) | 97% | Not begun: closing an account (T-076), disk use (T-107) |
 | Public site | 100% | |
-| Restaurants paying us | 90% | Autopay: Razorpay refused the announcement of a monthly charge in test mode. Then live keys and a real try (O-5) |
+| Restaurants paying us | 90% | Autopay: Razorpay refused the announcement of a monthly charge in test mode. So one real charge has to prove it (O-5). Paying by hand is proven on the live site: a real Rs 10 payment and its refund went through, with both emails |
 | D01 Menu | 100% | |
 | D02 Orders | 100% | |
 | D05 Tables | 100% | |

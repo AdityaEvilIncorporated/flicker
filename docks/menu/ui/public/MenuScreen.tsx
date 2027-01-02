@@ -192,6 +192,9 @@ function Menu({
         )}
       </div>
 
+      {/* Other docks show here what belongs to this guest. */}
+      <DinerSlot name="guest.card" context={{ code }} only={(fresh && menu.docks) || []} />
+
       {savedAt !== undefined && (
         <div
           role="status"
@@ -296,7 +299,7 @@ function Menu({
         </p>
       )}
 
-      {fresh && <DinerSlot name="guest.messages" context={{ code }} />}
+      <DinerSlot name="guest.messages" context={{ code }} only={(fresh && menu.docks) || []} />
 
       {lines.length > 0 && orders && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg bg-surface p-4">
