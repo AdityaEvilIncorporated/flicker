@@ -168,15 +168,38 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await button(page, 'Yes, it is counted').click();
   await expect(second.getByText('The restaurant has received ₹40.')).toBeVisible(LIVE);
 
-  // Then they do pay, the waiter confirms it on the bill, and the bill is paid.
-  await button(second, 'Pay ₹154 by UPI').click();
-  await expect(page.getByText('Table 4 is paying ₹154 by UPI')).toBeVisible(LIVE);
-  await button(page, '₹154 came').click();
-  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+  // Then they do pay, and the waiter confirms it on the bill.
+  await button(second, 'Another amount').click();
+  await second.getByLabel('Amount').fill('54');
+  await button(second, 'Pay ₹54 by UPI').click();
+  await expect(page.getByText('Table 4 is paying ₹54 by UPI')).toBeVisible(LIVE);
+  await button(page, '₹54 came').click();
+  await expect(bill(second)).toContainText('Still to pay₹100', LIVE);
+
+  // The first goes to pay the rest, and pays it in cash meanwhile. Their phone offers no second way.
+  await button(first, 'Pay ₹100 by UPI').click();
+  await expect(first.getByRole('link', { name: 'Open UPI app' })).toBeVisible();
+  await expect(page.getByText('Table 4 is paying ₹100 by UPI')).toBeVisible(LIVE);
+  await post(page, '/api/docks/payments/payments', {
+    ...{ billId: billPage.split('/').at(-1), method: 'cash', amountPaise: 10_000 },
+    ...{ duePaise: 10_000, more: false, tenderedPaise: null, reference: null, shareIndex: null },
+  });
   for (const each of [first, second]) {
     await expect(each.getByText('Nothing to pay now. Thank you!')).toBeVisible(LIVE);
     await expect(button(each, /by UPI$/)).toHaveCount(0);
   }
+  await expect(first.getByRole('link', { name: 'Open UPI app' })).toHaveCount(0);
+  await expect(first.getByText('made-up-cafe@okbank')).toHaveCount(0);
+  await expect(button(first, 'I did not pay')).toBeVisible();
+  await accessible(first, 'table-pay-paid-otherwise');
+  // Staff are still asked, as the money may have come as well. One tap clears it.
+  await expect(button(page, 'No, it came as well')).toBeVisible(LIVE);
+  await accessible(page, 'table-pay-till-paid-otherwise');
+  await button(page, 'It did not come').click();
+  await expect(page.getByText('Table 4 is paying ₹100 by UPI')).toBeHidden();
+  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+  await expect(button(first, 'I did not pay')).toHaveCount(0, LIVE);
+  await expect(first.getByText(/has not got/)).toHaveCount(0);
   await accessible(second, 'table-pay-paid');
 });
 

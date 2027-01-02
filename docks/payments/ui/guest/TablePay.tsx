@@ -323,6 +323,8 @@ function Paying({
   reload: () => void;
 }) {
   const sum = rupees(claim.amountPaise);
+  /** Somebody else may have paid the bill meanwhile. Then nothing here leads to paying it twice. */
+  const isOpen = claim.amountPaise <= bill.duePaise;
   const link = upiLink({ upiId, name: bill.seller }, claim.amountPaise, bill.number);
   const [code, setCode] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -342,41 +344,45 @@ function Paying({
 
   return (
     <section aria-label={`Paying ${sum}`} className="flex flex-col gap-4">
-      <p>
-        Pay {sum} to {bill.seller} in your UPI app.
-      </p>
-      <a
-        href={link}
-        className="flex min-h-touch items-center justify-center rounded bg-surface-high px-5 py-2 text-label-lg"
-      >
-        Open UPI app
-      </a>
-      <div className="flex flex-col gap-2 border-t border-outline-variant pt-3">
-        <p className="text-on-surface-variant">
-          Does it not open, or say no? Pay {sum} to this UPI ID yourself:
-        </p>
-        <p className="flex items-center justify-between gap-3">
-          <span className="min-w-0 text-title break-all select-all">{upiId}</span>
-          <Button
-            look="quiet"
-            onClick={() =>
-              void navigator.clipboard?.writeText(upiId).then(
-                () => setCopied(true),
-                () => undefined,
-              )
-            }
+      {isOpen && (
+        <>
+          <p>
+            Pay {sum} to {bill.seller} in your UPI app.
+          </p>
+          <a
+            href={link}
+            className="flex min-h-touch items-center justify-center rounded bg-surface-high px-5 py-2 text-label-lg"
           >
-            <span aria-live="polite">{copied ? 'Copied' : 'Copy ID'}</span>
-          </Button>
-        </p>
-        {code ? (
-          <QrDisplay value={link} label={`UPI code for ${sum}`} />
-        ) : (
-          <Button look="quiet" className="self-start px-0" onClick={() => setCode(true)}>
-            Show a code to pay from another phone
-          </Button>
-        )}
-      </div>
+            Open UPI app
+          </a>
+          <div className="flex flex-col gap-2 border-t border-outline-variant pt-3">
+            <p className="text-on-surface-variant">
+              Does it not open, or say no? Pay {sum} to this UPI ID yourself:
+            </p>
+            <p className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-title break-all select-all">{upiId}</span>
+              <Button
+                look="quiet"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(upiId).then(
+                    () => setCopied(true),
+                    () => undefined,
+                  )
+                }
+              >
+                <span aria-live="polite">{copied ? 'Copied' : 'Copy ID'}</span>
+              </Button>
+            </p>
+            {code ? (
+              <QrDisplay value={link} label={`UPI code for ${sum}`} />
+            ) : (
+              <Button look="quiet" className="self-start px-0" onClick={() => setCode(true)}>
+                Show a code to pay from another phone
+              </Button>
+            )}
+          </div>
+        </>
+      )}
       <Note icon={Hourglass}>Your waiter checks that {sum} came.</Note>
       <Button block look="secondary" busy={busy} onClick={() => void stop()}>
         I did not pay

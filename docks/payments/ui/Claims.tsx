@@ -76,6 +76,24 @@ export function BillClaims({
         const sum = rupees(claim.amountPaise);
         const isMore = claim.amountPaise > duePaise;
         const isOver = isVoid || isMore || claim.maybeTaken === true || over === claim.id;
+        const notCome = (
+          <Button
+            look="secondary"
+            className={isOver ? 'col-span-2' : ''}
+            busy={busy}
+            onClick={() =>
+              void answer(
+                claim,
+                'not_arrived',
+                duePaise === 0
+                  ? 'Done. Nothing was added.'
+                  : `${claim.placeName} is asked to check`,
+              )
+            }
+          >
+            It did not come
+          </Button>
+        );
         return (
           <li
             key={claim.id}
@@ -112,21 +130,14 @@ export function BillClaims({
                         No, it came as well
                       </Button>
                     )}
+                    {!isVoid && notCome}
                   </>
                 ) : (
                   <>
                     <Button busy={busy} onClick={() => void confirm(claim)}>
                       {sum} came
                     </Button>
-                    <Button
-                      look="secondary"
-                      busy={busy}
-                      onClick={() =>
-                        void answer(claim, 'not_arrived', `${claim.placeName} is asked to check`)
-                      }
-                    >
-                      It did not come
-                    </Button>
+                    {notCome}
                   </>
                 )}
               </div>
