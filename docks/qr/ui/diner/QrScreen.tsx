@@ -30,6 +30,8 @@ interface Place {
   readonly whatsapp?: boolean;
   /** Nothing new can be ordered here. What this phone's table ordered before goes on. */
   readonly readOnly?: boolean;
+  /** What has pages for guests here. */
+  readonly docks?: readonly string[];
 }
 
 type Opened =
@@ -184,6 +186,7 @@ function Visit({ code }: { code: string }) {
             visitId={opened.visitId}
             restaurant={opened.place.restaurantName}
             placeName={opened.place.name}
+            docks={opened.place.docks ?? []}
             onEnded={onEnded}
           />
         </LiveProvider>

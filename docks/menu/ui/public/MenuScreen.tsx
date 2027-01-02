@@ -192,6 +192,9 @@ function Menu({
         )}
       </div>
 
+      {/* Other docks show here what belongs to this guest. */}
+      <DinerSlot name="guest.card" context={{ code }} only={(fresh && menu.docks) || []} />
+
       {savedAt !== undefined && (
         <div
           role="status"

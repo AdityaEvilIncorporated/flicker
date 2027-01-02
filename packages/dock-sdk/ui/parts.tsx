@@ -131,20 +131,23 @@ export const DinerDocksProvider = DinerDocksContext.Provider;
 
 /**
  * The same on a diner's page. A diner's phone does not know which docks are on, so the page that
- * holds the place shows it only once the server has said that there is something for it.
+ * holds the place shows it only once the server has said that there is something for it. `only`: the
+ * docks that are on, from `guestDocks` in the page's own answer, which spares a request.
  */
 export function DinerSlot({
   name,
   context = {},
+  only,
   onPick,
 }: {
   name: string;
   context?: Readonly<Record<string, string>>;
+  only?: readonly string[];
   onPick?: (picked: unknown) => void;
 }) {
   return useContext(DinerDocksContext).flatMap(({ id, parts = [] }) =>
     parts
-      .filter((part) => part.slot === name)
+      .filter((part) => part.slot === name && (only?.includes(id) ?? true))
       .map((part, i) => {
         const Part = lazyOnce<PartProps>(part.load);
         return (
