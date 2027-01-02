@@ -6,6 +6,7 @@ import { errorText } from '../base/errors';
 import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import { dayText } from '../setup/data';
 import {
+  approvalText,
   autopayWays,
   cardText,
   forText,
@@ -35,7 +36,7 @@ function Loaded({
 }: {
   title: string;
   back: string;
-  children: (pay: Pay, reload: () => void) => ReactNode;
+  children: (pay: Pay, reload: ReturnType<typeof usePay>['reload']) => ReactNode;
 }) {
   const { pay, none, error, reload } = usePay();
   return (
@@ -361,40 +362,77 @@ function Check({ id, left }: { id: string; left: boolean }) {
 function Paid({ id, counted }: { id: string; counted: boolean }) {
   return (
     <Loaded title="Payment" back={PLAN_HASH}>
-      {({ payments, autopay, next, then }) => {
-        const row = payments.find((p) => p.id === id);
-        const card = autopay ? cardText(autopay) : row && cardText(row);
-        const after = next ?? then;
-        return (
-          <>
-            <div role="status">
-              <h2 className="text-headline">
-                {row === undefined
-                  ? 'Autopay is approved'
-                  : counted
-                    ? `${rupees(row.paise)} paid`
-                    : 'You paid twice'}
-              </h2>
-              {!counted && row !== undefined && (
-                <p>This was paid already. We will send {rupees(row.paise)} back to you.</p>
-              )}
-            </div>
-            <Lines
-              rows={[
-                ...(row && counted ? [['For', forText(row)] as const] : []),
-                ...(after
-                  ? [['Next payment', `${rupees(after.paise)} on ${dayText(after.on)}`] as const]
-                  : []),
-                ...(card ? [['Card', card] as const] : []),
-              ]}
-            />
-            <Button block onClick={() => void (window.location.hash = PLAN_HASH)}>
-              Done
-            </Button>
-          </>
-        );
-      }}
+      {(pay, reload) => <Settled id={id} counted={counted} pay={pay} reload={reload} />}
     </Loaded>
+  );
+}
+
+function Settled({
+  id,
+  counted,
+  pay: { payments, autopay, approval, next, then },
+  reload,
+}: {
+  id: string;
+  counted: boolean;
+  pay: Pay;
+  reload: ReturnType<typeof usePay>['reload'];
+}) {
+  const row = payments.find((p) => p.id === id);
+  // Paid, and still no autopay with it: the bank decides about that by itself.
+  const open = approval?.id === id ? approval : null;
+  const waiting = open?.refused === false;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    // Most banks answer within seconds. After that the plan page says it.
+    const timer = setInterval(() => reload({ background: true }), ASK_MS);
+    const stop = setTimeout(() => clearInterval(timer), 60_000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [waiting, reload]);
+  const card = autopay && open === null ? cardText(autopay) : row && cardText(row);
+  const after = next ?? then;
+  return (
+    <>
+      <div role="status">
+        <h2 className="text-headline">
+          {row !== undefined
+            ? counted
+              ? `${rupees(row.paise)} paid`
+              : 'You paid twice'
+            : open === null
+              ? 'Autopay is approved'
+              : waiting
+                ? 'Waiting for your bank'
+                : 'Not approved by your bank'}
+        </h2>
+        {!counted && row !== undefined && (
+          <p>This was paid already. We will send {rupees(row.paise)} back to you.</p>
+        )}
+        {open !== null && (
+          <p>
+            {row !== undefined && autopay === null && `Autopay is not on${waiting ? ' yet' : ''}. `}
+            {approvalText(open)}
+            {autopay !== null && ' Until then autopay goes on as before.'}
+            {row === undefined && ' What you paid to confirm it goes back to you by itself.'}
+          </p>
+        )}
+      </div>
+      <Lines
+        rows={[
+          ...(row && counted ? [['For', forText(row)] as const] : []),
+          ...(after
+            ? [['Next payment', `${rupees(after.paise)} on ${dayText(after.on)}`] as const]
+            : []),
+          ...(card ? [['Card', card] as const] : []),
+        ]}
+      />
+      <Button block onClick={() => void (window.location.hash = PLAN_HASH)}>
+        Done
+      </Button>
+    </>
   );
 }
 

@@ -278,7 +278,11 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/pay': async (url) => {
     const order = url.searchParams.get('order') ?? '';
     const approved = bank.order(order).approval !== undefined;
-    bank.pay(order, { tokenId: approved ? bank.token_() : null });
+    bank.pay(order, {
+      tokenId: approved
+        ? bank.token_(url.searchParams.has('refused') ? 'rejected' : 'confirmed')
+        : null,
+    });
     return true;
   },
   // Days go by for payments, and the bank answers the next charge so.

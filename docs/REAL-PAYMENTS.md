@@ -66,7 +66,7 @@ Start between 9 and 20 o'clock, so that the email of step 7 comes at once.
 2. Admin, a made-up restaurant that owes nothing: set one feature to Paid at Rs 10. Its owner agrees to it.
 3. Its Billing: "Record payment" for a whole month from today, Rs 10, reference "autopay-test".
 4. Ways to pay: switch on "Autopay by card". **All restaurants are offered it from then on.** If a real one is on the server, switch it off again right after step 5. An approval that was given goes on.
-5. Its owner: Your plan, "Turn on autopay", with a real card. Rs 1 confirms the card and goes back by itself. Ways to pay now shows a time under "Last message from it".
+5. Its owner: Your plan, "Turn on autopay", with a real card. Rs 1 confirms the card and goes back by itself. The payment can go through and the bank still refuses the card for monthly charges: the page then says "Not approved by your bank", and its Billing says why. Try another card. Ways to pay now shows a time under "Last message from it".
 6. Admin, its Billing: "Correct" the payment of step 3, so that it ends **tomorrow**. Any later, and the email comes a day or more later.
 7. Within minutes its owner gets an email with the day of the charge. **This is the step that failed in test mode.** If Billing shows a failed try instead, autopay stays off: note the reason it shows and ask Razorpay.
 8. The day after tomorrow, from 10 o'clock, the charge goes out. Expected: a receipt by email, and "Paid online" in Billing.

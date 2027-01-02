@@ -546,7 +546,30 @@ describe('approving autopay', () => {
     await r.approve('card', bank.token_('rejected'));
     expect((await r.approvals())[0]?.status).toBe('failed');
     expect(await r.entries()).toHaveLength(1);
-    expect((await r.view()).autopay).toBeNull();
+    expect(await r.view()).toMatchObject({ autopay: null, approval: { refused: true } });
+  });
+
+  test('why the bank said no is kept, and both sides see that there is no autopay', async () => {
+    const r = await restaurant(today);
+    await r.byHand(today, addDays(today, 29));
+    const tokenId = bank.token_('rejected');
+    const found = bank.tokens.get(tokenId);
+    if (found) bank.tokens.set(tokenId, { ...found, failure: 'mandate_not_supported' });
+    const { id } = await r.approve('card', tokenId);
+    expect((await r.orders())[0]).toMatchObject({
+      status: 'paid',
+      failure: 'mandate_not_supported',
+    });
+    expect((await r.view()).approval).toEqual({ id, refused: true });
+    const seen = () => boss.browser.ok('GET', `admin/restaurants/${r.id}/pay`);
+    expect((await seen()).unapproved).toMatchObject({
+      refused: true,
+      reason: 'mandate_not_supported',
+    });
+    // The next card works, so neither says it any more.
+    await r.approve();
+    expect(await r.view()).toMatchObject({ autopay: { last4: '1111' }, approval: null });
+    expect((await seen()).unapproved).toBeNull();
   });
 
   test('needs a phone number, from signup or typed now', async () => {

@@ -147,10 +147,10 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
   await owner.reload();
   const button = (name: string | RegExp) => owner.getByRole('button', { name });
   /** The form is open. Pays the order there, then goes back to us. */
-  const payInForm = async () => {
+  const payInForm = async (answer = '') => {
     const box = owner.locator('[data-order]');
     await expect(box).toBeVisible();
-    await helper(`pay?order=${await box.getAttribute('data-order')}`);
+    await helper(`pay?order=${await box.getAttribute('data-order')}${answer}`);
     await button('Pay now').click();
   };
 
@@ -249,6 +249,29 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
     await expect(owner.getByText('Visa ending 1111')).toBeVisible({ timeout: 2_000 });
   }).toPass();
   await check(owner, 'pay-9-autopay');
+
+  // Another card, which the bank refuses for monthly payments. The first one goes on.
+  await button('Use another card').click();
+  await owner.getByLabel('Mobile number').fill('98765 43210');
+  await button('Approve').click();
+  await expect(owner.locator('[data-recurring="1"]')).toBeVisible();
+  await payInForm('&refused');
+  await expect(owner.getByRole('heading', { name: 'Not approved by your bank' })).toBeVisible();
+  await expect(owner.getByText(/Until then autopay goes on as before/)).toBeVisible();
+  await check(owner, 'pay-9b-refused');
+  await button('Done').click();
+  await expect(owner.getByText('Visa ending 1111')).toBeVisible();
+  // The same without one that goes on.
+  await owner.route('**/api/pay', async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), autopay: null } });
+  });
+  await owner.reload();
+  await expect(owner.getByText(/^Autopay is not on\. Your bank did not accept/)).toBeVisible();
+  await check(owner, 'pay-9c-plan-refused');
+  await owner.unroute('**/api/pay');
+  await admin.reload();
+  await expect(admin.getByText(/^Refused .*rejected/)).toBeVisible();
 
   // The next month cannot be taken.
   await helper('later?days=9&charge=failed');

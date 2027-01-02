@@ -21,10 +21,22 @@ const reasonText = (reason: string | null) =>
 /** Autopay, its limit and the next charge, for the facts on the billing page. */
 export function autopayFacts(pay: RestaurantPay | undefined): [string, string][] {
   if (pay === undefined) return [];
-  const { autopay, ended, orders } = pay;
+  const { autopay, ended, orders, unapproved } = pay;
   const next = orders.find((o) => o.status === 'waiting');
   const last = orders.find((o) => o.kind === 'monthly');
+  const asked: [string, string][] =
+    unapproved === null
+      ? []
+      : [
+          [
+            autopay === null ? 'Autopay' : 'New approval',
+            unapproved.refused
+              ? `Refused ${day(unapproved.at)}: ${reasonText(unapproved.reason)}`
+              : 'The bank has not confirmed it yet',
+          ],
+        ];
   if (autopay === null) {
+    if (asked.length > 0) return asked;
     if (ended === null) return [];
     const by = ended.by === 'bank' ? 'at the bank' : 'by the owner';
     return [['Autopay', `Turned off ${by}, ${day(ended.at)}`]];
@@ -39,6 +51,7 @@ export function autopayFacts(pay: RestaurantPay | undefined): [string, string][]
   return [
     ['Autopay', [from, ...notes].join(', ')],
     ['At most', `${rupees(autopay.maxPaise)} a month`],
+    ...asked,
     ...(next?.chargeAt
       ? [
           [

@@ -149,6 +149,17 @@ test.each([
     status: expected,
     last4: '1111',
     network: 'Visa',
+    failure: null,
+  });
+});
+
+test('why an approval was refused comes as a code, without the words of the service', async () => {
+  const { service } = client(200, {
+    recurring_details: { status: 'rejected', failure_reason: 'Card not supported' },
+  });
+  expect(await service.token('cust_example01', 'token_example01')).toMatchObject({
+    status: 'rejected',
+    failure: 'card_not_supported',
   });
 });
 

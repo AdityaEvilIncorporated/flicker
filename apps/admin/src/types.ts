@@ -267,6 +267,8 @@ export type RestaurantPay = {
     test: boolean;
   } | null;
   ended: { by: 'owner' | 'bank' | 'replaced'; at: string } | null;
+  /** The newest approval that was paid for, when the bank has not said yes to it. */
+  unapproved: { refused: boolean; reason: string | null; at: string } | null;
   orders: OnlineOrder[];
 };
 

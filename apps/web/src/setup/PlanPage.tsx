@@ -4,6 +4,7 @@ import { LIST, Page, Waiting } from '../base/parts';
 import { rupees } from '../rupees';
 import { Autopay } from '../pay/Autopay';
 import {
+  approvalText,
   autopayWays,
   daysText,
   isCovered,
@@ -127,7 +128,7 @@ const canPay = (pay: Pay) => pay.ways.once || autopayWays(pay).length > 0;
 
 /** What the owner can do about a payment: pay it, choose autopay, or nothing when autopay does it. */
 function PayNow({ pay }: { pay: Pay }) {
-  const { now, ways, failed, autopay, charging } = pay;
+  const { now, ways, failed, autopay, approval, charging } = pay;
   const go = (to: string) => () => void (window.location.hash = to);
   if (charging) return <p>Your payment is being checked. Please do not pay again.</p>;
   if (failed) {
@@ -144,9 +145,15 @@ function PayNow({ pay }: { pay: Pay }) {
   }
   const covered = isCovered(pay);
   const offer = autopay === null && autopayWays(pay).length > 0;
-  if (!offer && !(now && ways.once)) return null;
+  const open = autopay === null ? approval : null;
+  if (!offer && open === null && !(now && ways.once)) return null;
   return (
     <div className="flex flex-col gap-3">
+      {open && (
+        <p role="status">
+          Autopay is not on{open.refused ? '' : ' yet'}. {approvalText(open)}
+        </p>
+      )}
       {now && ways.once && (
         <Button block look={covered ? 'secondary' : 'primary'} onClick={go(PAY_HASH)}>
           {covered ? `Pay ${rupees(now.paise)} yourself now` : `Pay ${rupees(now.paise)}`}
