@@ -715,7 +715,7 @@ export function createPayDesk(options: PayDeskOptions) {
         // The payment stays paid. Its order has the approval's id, and keeps why there is no autopay.
         const reason = token.failure ?? token.status;
         await tx.update(payOrders).set({ failure: reason }).where(thisOrder(a));
-        logger.warn('pay.approval_refused', { issueCodes: [token.status, reason] });
+        logger.warn('pay.approval_refused', { eventType: `${token.status}.${reason}` });
         return false;
       }
       if (a.status === 'asked') {

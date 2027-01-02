@@ -153,14 +153,20 @@ test.each([
   });
 });
 
-test('why an approval was refused comes as a code, without the words of the service', async () => {
-  const { service } = client(200, {
-    recurring_details: { status: 'rejected', failure_reason: 'Card not supported' },
-  });
-  expect(await service.token('cust_example01', 'token_example01')).toMatchObject({
-    status: 'rejected',
-    failure: 'card_not_supported',
-  });
+test.each([
+  ['Card not supported', 'card_not_supported'],
+  ["Card doesn't support recurring payments.", 'card_doesn_t_support_recurring_payments'],
+  ['Declined - card 4111 1111 1111 1234, code 51', 'declined_card_code_51'],
+  ['A'.repeat(59) + ', and more', 'a'.repeat(59)],
+  ['...', null],
+  ['', null],
+  [undefined, null],
+])('why an approval was refused, %j, comes as a code', async (failure_reason, failure) => {
+  const { service } = client(200, { recurring_details: { status: 'rejected', failure_reason } });
+  const found = await service.token('cust_example01', 'token_example01');
+  expect(found).toMatchObject({ status: 'rejected', failure });
+  // What the database takes (step 0092).
+  if (failure !== null) expect(found.failure).toMatch(/^[a-z0-9_]{1,60}$/);
 });
 
 test('an approval in a state we do not know is an error, not a guess', async () => {
