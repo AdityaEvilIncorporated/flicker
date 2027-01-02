@@ -50,7 +50,7 @@ bash scripts/release/server.sh settings
 ```
 
 Expected: "Settings saved", and at the end "With the WhatsApp values." If one of the six is missing, nothing is sent and it says which. A minute later the server
-asks Meta about the number and sends in its three texts. **Do not make templates by hand**, their names would clash.
+asks Meta about the number and sends in its seven texts. **Do not make templates by hand**, their names would clash.
 
 ## 4. Tell Meta where to send replies
 
@@ -104,7 +104,7 @@ Checked in January 2027, for India, without GST. Meta changes its prices.
 
 | | |
 |---|---|
-| A thank-you, birthday or "we miss you" | Rs 0.86 each, when it is delivered |
+| A thank-you, birthday, "we miss you" or offer | Rs 0.86 each, when it is delivered |
 | An answer within 24 hours after the guest wrote, a chatbot's too | The first 1,000 a month free for the number, then Rs 0.115 |
 
 The limit of a restaurant counts every message and the first answer to each guest, so 300 a month costs at most about Rs 260.
@@ -126,5 +126,5 @@ Pages: [pricing](https://developers.facebook.com/documentation/business-messagin
 
 ## Not tried yet
 
-Everything was tested with a stand-in, from Meta's documentation. Never with the real service: the setup, the three
+Everything was tested with a stand-in, from Meta's documentation. Never with the real service: the setup, the seven
 texts, the prices, and how the messages look on a phone.

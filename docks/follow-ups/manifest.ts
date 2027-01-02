@@ -10,6 +10,8 @@ export const followUpsManifest = {
     'dk_follow_ups_templates',
     'dk_follow_ups_guests',
     'dk_follow_ups_visits',
+    'dk_follow_ups_offers',
+    'dk_follow_ups_offer_guests',
     'dk_follow_ups_messages',
     'dk_follow_ups_replies',
     'dk_follow_ups_feedback',

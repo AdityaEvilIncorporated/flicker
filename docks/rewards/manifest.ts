@@ -14,6 +14,7 @@ export const rewardsManifest = {
     'dk_rewards_moves',
     'dk_rewards_offers',
     'dk_rewards_offer_terms',
+    'dk_rewards_gifts',
     'dk_rewards_picks',
     'dk_rewards_uses',
     'dk_rewards_use_ends',

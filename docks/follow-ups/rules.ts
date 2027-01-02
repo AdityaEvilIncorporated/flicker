@@ -1,4 +1,5 @@
-import type { Kind } from './db/schema';
+import type { Audience, Kind } from './db/schema';
+import { giftLine, type GiftTerms, type SentGift } from './gift';
 
 /** Shared by the server and the screens. Nothing here may import either. */
 
@@ -17,6 +18,11 @@ export const FIRST_WORDS: Readonly<Record<Kind, string>> = {
   win_back: 'Hi {name}, we have not seen you at {restaurant} for a while. Come by again soon.',
   birthday: 'Happy birthday, {name}! Best wishes from everyone at {restaurant}.',
 };
+/** What staff send with an offer. */
+export const OFFER_WORDS = 'Hi {name}, an offer from {restaurant}.';
+export const FIRST_GIFT = {
+  ...{ what: 'percent', percent: 10, mostPaise: null, minSpendPaise: null, days: 14 },
+} as const satisfies GiftTerms;
 export const FIRST_HOURS = 3;
 export const FIRST_DAYS = 45;
 
@@ -26,6 +32,21 @@ export const THANK_YOU_HOURS = 72;
 export const WIN_BACK_DAYS = 60;
 /** The limit for one guest counts this many days back. */
 export const LIMIT_DAYS = 30;
+/** An offer goes out in this time. Whoever could not get it by then, for the limits, does not. */
+export const OFFER_DAYS = 7;
+/** Who is a regular, and who stayed away. */
+export const REGULAR = { visits: 3, days: 90 } as const;
+export const AWAY_DAYS = 45;
+/** Whether an offer to these guests is for somebody who was here on so many days, and last then. */
+export function isFor(
+  audience: Audience,
+  guest: { readonly visits: number; readonly lastAt: Date | null },
+  at: Date,
+): boolean {
+  if (audience === 'regulars') return guest.visits >= REGULAR.visits;
+  if (audience === 'all') return true;
+  return guest.lastAt !== null && guest.lastAt.getTime() < at.getTime() - AWAY_DAYS * 86_400_000;
+}
 /** An answer, a stop or a visit this long after a message is put down to it. */
 export const RESULT_DAYS = 30;
 
@@ -62,9 +83,15 @@ export function fillWords(
 /** What is sent. The way to stop is in every message, and no template can leave it out. */
 export function wholeMessage(
   words: string,
-  about: { readonly name: string | null; readonly restaurant: string; readonly page: string },
+  about: {
+    readonly name: string | null;
+    readonly restaurant: string;
+    readonly page: string;
+    readonly gift?: SentGift | null;
+  },
 ): string {
-  return `${fillWords(words, about)}\n\nTell us how it was, or stop these messages: ${about.page}`;
+  const gift = about.gift ? `\n\n${giftLine(about.gift)}` : '';
+  return `${fillWords(words, about)}${gift}\n\nTell us how it was, or stop these messages: ${about.page}`;
 }
 
 /** The guest's own page, from the diner app's address. */

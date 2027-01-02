@@ -1,6 +1,7 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
 import { AppError } from '@flicker/station';
+import type { RewardsCalls } from '@flicker/schemas';
 import type { Activity } from '@flicker/station/activity';
 import { getCustomers, holdCustomer, type CustomerRef } from '@flicker/station/customers';
 import { newPublicCode } from '@flicker/station/public';
@@ -28,8 +29,12 @@ export interface Act {
   readonly staffId: string | null;
   readonly deviceId: string | null;
 }
+/** Rewards, in the same transaction. It makes the code of each gift, and may be off. */
+export interface Giving {
+  readonly rewards: Pick<RewardsCalls, 'giveGift' | 'endGift' | 'canGive'>;
+}
 /** One that somebody who is signed in makes. */
-export interface PersonAct extends Act {
+export interface PersonAct extends Act, Giving {
   readonly principal: Principal;
   readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
 }

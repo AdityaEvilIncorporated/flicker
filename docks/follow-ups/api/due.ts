@@ -1,32 +1,51 @@
 import { businessDate } from '@flicker/money';
 import { getCustomers, standingConsents } from '@flicker/station/customers';
 import { sql, type SQL } from 'drizzle-orm';
-import type { Kind } from '../db/schema';
-import { birthdaysOn, LIMIT_DAYS, THANK_YOU_HOURS, WIN_BACK_DAYS } from '../rules';
-import { newestRules, newestTemplates, type Act, type Rules, type Template } from './store';
+import type { Kind, MessageKind } from '../db/schema';
+import type { GiftTerms } from '../gift';
+import {
+  birthdaysOn,
+  LIMIT_DAYS,
+  OFFER_DAYS,
+  OFFER_WORDS,
+  THANK_YOU_HOURS,
+  WIN_BACK_DAYS,
+} from '../rules';
+import {
+  newestRules,
+  newestTemplates,
+  type Act,
+  type Giving,
+  type Rules,
+  type Template,
+} from './store';
 
 /** Who should hear from the restaurant now. Worked out each time, so a stop or a visit counts at once. */
 
 export interface Due {
   readonly guestId: string;
   readonly customerId: string;
-  readonly kind: Kind;
-  /** The day of the visit, or the year of the birthday. */
+  readonly kind: MessageKind;
+  /** The day of the visit, the year of the birthday, or the offer. */
   readonly about: string;
-  readonly template: Template;
+  /** Null for an offer. */
+  readonly templateId: string | null;
+  readonly words: string;
+  /** What comes with it. Null too while Rewards is off: a message goes without, an offer not at all. */
+  readonly gift: GiftTerms | null;
   /** The yes that they gave by opening the chat. It may not hold any more. */
   readonly chatConsentId: string | null;
 }
 export type DueFor = Due & { readonly name: string | null };
-type Look = Pick<Act, 'tx' | 'session' | 'at'>;
+type Look = Pick<Act, 'tx' | 'session' | 'at'> & Giving;
 
 /**
- * At most one for each guest: a birthday before a thank-you before a win-back. Left out are messages
+ * At most one for each guest: a birthday before a thank-you before a win-back before an offer. Left out are messages
  * that went or were skipped, guests who got one today, and those who got as many as one may get.
  * Whether they agreed is not looked at here.
  */
 async function candidates(
-  { tx, session, at }: Look,
+  { tx, session, at, rewards }: Look,
   rules: Rules,
   templates: readonly Template[],
   { guestId, chatting = false }: { readonly guestId?: string; readonly chatting?: boolean } = {},
@@ -35,6 +54,7 @@ async function candidates(
   const now = sql`${at.toISOString()}::timestamptz`;
   const today = businessDate(at);
   const kinds = new Map(templates.filter((m) => m.active).map((m) => [m.kind, m]));
+  const canGive = (await rewards.canGive({})).ok;
   const found: SQL[] = [];
   if (kinds.has('birthday')) {
     found.push(sql`
@@ -71,13 +91,22 @@ async function candidates(
       ),
     );
   }
+  if (canGive) {
+    found.push(sql`
+      SELECT w.guest_id, 'offer' AS kind, 4 AS turn, o.id::text AS about, o.begun_at AS since
+        FROM dk_follow_ups_offers o
+        JOIN dk_follow_ups_offer_guests w ON w.tenant_id = o.tenant_id AND w.offer_id = o.id
+       WHERE o.tenant_id = ${tenantId} AND o.stopped_at IS NULL AND o.begun_at <= ${now}
+         AND o.begun_at > ${now} - make_interval(days => ${OFFER_DAYS}::int)`);
+  }
   if (found.length === 0) return [];
   const only = guestId === undefined ? sql`` : sql`AND v.guest_id = ${guestId}`;
   const { rows } = await tx.execute<{
     guest_id: string;
     customer_id: string;
-    kind: Kind;
+    kind: MessageKind;
     about: string;
+    gift: GiftTerms | null;
     chat_consent_id: string | null;
   }>(sql`
     WITH last AS (
@@ -91,9 +120,12 @@ async function candidates(
                SELECT 1 FROM dk_follow_ups_messages m
                 WHERE m.tenant_id = ${tenantId} AND m.guest_id = f.guest_id
                   AND m.kind = f.kind AND m.about = f.about AND m.state <> 'cancelled')
-       ORDER BY f.guest_id, f.turn
+       ORDER BY f.guest_id, f.turn, f.since DESC, f.about
     )
-    SELECT o.guest_id, g.customer_id, o.kind, o.about, g.chat_consent_id FROM one o
+    SELECT o.guest_id, g.customer_id, o.kind, o.about, g.chat_consent_id,
+           (SELECT p.gift FROM dk_follow_ups_offers p
+             WHERE p.tenant_id = ${tenantId} AND o.kind = 'offer' AND p.id::text = o.about) AS gift
+      FROM one o
       JOIN dk_follow_ups_guests g ON g.tenant_id = ${tenantId} AND g.id = o.guest_id
       CROSS JOIN LATERAL (
         SELECT count(*) AS n, max(m.begun_at) AS newest FROM dk_follow_ups_messages m
@@ -108,19 +140,17 @@ async function candidates(
        ${chatting ? sql`AND g.chat_consent_id IS NOT NULL` : sql``}
      ORDER BY o.turn, o.since DESC, o.guest_id`);
   return rows.flatMap((r) => {
-    const template = kinds.get(r.kind);
-    return template === undefined
-      ? []
-      : [
-          {
-            guestId: r.guest_id,
-            customerId: r.customer_id,
-            kind: r.kind,
-            about: r.about,
-            template,
-            chatConsentId: r.chat_consent_id,
-          },
-        ];
+    const template = r.kind === 'offer' ? undefined : kinds.get(r.kind);
+    if (r.kind !== 'offer' && template === undefined) return [];
+    return [
+      {
+        ...{ guestId: r.guest_id, customerId: r.customer_id, kind: r.kind, about: r.about },
+        templateId: template?.id ?? null,
+        words: template?.words ?? OFFER_WORDS,
+        gift: !canGive ? null : template === undefined ? r.gift : template.gift,
+        chatConsentId: r.chat_consent_id,
+      },
+    ];
   });
 }
 

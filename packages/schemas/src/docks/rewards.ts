@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, finishing, read, readWhenOn, refusal, type Callable } from './call';
 import { amountPaise, id, ids, name } from './common';
 import { guestVisit } from './visits';
 
@@ -47,6 +47,49 @@ export const rewardsCalls = {
       /** Ended, switched off, used up, or the guest has too few points by now. */
       refusal('offer_ended'),
     ],
+  ),
+
+  /** Whether gifts can be made now: `not_available` when this dock is off. */
+  canGive: readWhenOn(['staff', 'event'], z.strictObject({}), z.strictObject({}), []),
+
+  /**
+   * A gift for one guest, with a new code that works once. Ask for it in the transaction that tells
+   * the guest. It comes off a bill like a coupon, and only the code's guest can have it.
+   */
+  giveGift: change(
+    ['staff', 'event'],
+    {
+      customerId: id,
+      /** What the bill calls it. */
+      name: name.refine((text) => text.length <= 60),
+      discount: z.union([
+        z.strictObject({ type: z.literal('percent'), value: z.int().min(1).max(100) }),
+        z.strictObject({ type: z.literal('amount'), value: amountPaise.min(1) }),
+      ]),
+      /** A percentage takes off at most this. */
+      mostPaise: amountPaise.min(1).nullable(),
+      minSpendPaise: amountPaise.min(1).nullable(),
+      /** That day is in it. */
+      lastDay: z.iso.date(),
+    },
+    z.strictObject({ code: z.string().regex(/^[A-Z0-9]{6,20}$/) }),
+    [
+      /** The customer is deleted. */
+      refusal('not_found'),
+    ],
+  ),
+
+  /**
+   * The guest was never told after all, so nobody can use the code. One that is on a bill stays
+   * there. An unknown code is no mistake.
+   */
+  endGift: finishing(
+    change(
+      ['staff', 'event'],
+      { code: z.string().regex(/^[A-Z0-9]{6,20}$/) },
+      z.strictObject({}),
+      [],
+    ),
   ),
 
   /** Whose visit it is. For a dock that received an event, which holds only the visit's id. */

@@ -113,7 +113,7 @@ describe('the page of a guest', () => {
       const page = (await before.json()) as object;
       expect(page).toEqual({
         ...{ restaurant: expect.any(String), mayAnswer: true, gettingMessages: true },
-        ...{ answeredToday: false, reviewUrl: REVIEW, mayAddBirthday: false },
+        ...{ gifts: [], answeredToday: false, reviewUrl: REVIEW, mayAddBirthday: false },
       });
       expect((await phone.post('/feedback', { rating })).status).toBe(200);
       expect(await (await phone.page()).json()).toEqual({ ...page, answeredToday: true });

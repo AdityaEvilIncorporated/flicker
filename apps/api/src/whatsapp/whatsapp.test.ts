@@ -1,8 +1,14 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import { AUTOMATIC_TEXTS, createFollowUpsDock, KINDS, startText } from '@flicker/dock-follow-ups';
+import {
+  AUTOMATIC_TEXTS,
+  createFollowUpsDock,
+  startText,
+  TEXT_KEYS,
+} from '@flicker/dock-follow-ups';
 import { mountDocks } from '@flicker/dock-sdk';
+import { fakeRewards } from '@flicker/schemas/testing';
 import { createLogger } from '@flicker/station';
 import { mountCustomers } from '@flicker/station/customers';
 import { createDinerService } from '@flicker/station/public';
@@ -101,6 +107,7 @@ let meta: ReturnType<typeof pretendMeta>;
 let desk: WhatsAppDesk;
 const clock = { now: NOON };
 const off = new Set<string>();
+const rewards = fakeRewards();
 const guestKey = randomBytes(32).toString('hex');
 
 function deskFor(numberId: string) {
@@ -117,7 +124,7 @@ function deskFor(numberId: string) {
       guestKey,
       links: LINKS,
     },
-    isOn: async (id) => !off.has(id),
+    dockOf: async (id) => (off.has(id) ? undefined : () => () => rewards.calls as never),
     logger: createLogger({ write: () => undefined }),
     now: () => clock.now,
   });
@@ -148,7 +155,7 @@ beforeEach(async () => {
   clock.now = NOON;
   off.clear();
   meta = pretendMeta();
-  for (const kind of KINDS) meta.texts.set(AUTOMATIC_TEXTS[kind].name, 'APPROVED');
+  for (const key of TEXT_KEYS) meta.texts.set(AUTOMATIC_TEXTS[key].name, 'APPROVED');
   await sql(`UPDATE tenants SET whatsapp_limit = 0`);
   await sql(`UPDATE whatsapp_number SET number_id = NULL, phone = NULL, name = NULL, problem = NULL,
                texts = '{}', check_at = '2020-01-01', paused_until = NULL, paused_for = NULL`);
@@ -629,7 +636,7 @@ describe('our number', () => {
     await desk.check();
     const made = meta.asked.filter((a) => a.path.endsWith('message_templates') && a.body);
     expect(made.map((m) => m.body.name).sort()).toEqual(
-      KINDS.map((kind) => AUTOMATIC_TEXTS[kind].name).sort(),
+      TEXT_KEYS.map((key) => AUTOMATIC_TEXTS[key].name).sort(),
     );
     const shop = await restaurant('Cafe Aam');
     await phone().start(shop);

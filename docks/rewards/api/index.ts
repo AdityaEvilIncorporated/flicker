@@ -62,6 +62,7 @@ import {
   shownPick,
   takePick,
 } from './offers';
+import { hasGifts } from './gifts';
 import { registerRewardsPublicRoutes } from './public';
 import {
   billThatCounts,
@@ -230,7 +231,7 @@ function registerRoutes(
       const offers = (await listOffers({ tx, session })).filter((o) => o.terms.active);
       return {
         /** Switched off, earned points can still be used. */
-        toUse: rules !== undefined || offers.length > 0,
+        toUse: rules !== undefined || offers.length > 0 || (await hasGifts({ tx, session }, now())),
         toNote: rules?.active === true || offers.some((o) => o.terms.everyVisits !== null),
         /** Credit can be sold, and somebody has some. */
         toSell: mayHaveCredit(session.tenantId),

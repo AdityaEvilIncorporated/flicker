@@ -47,3 +47,7 @@ const TIME = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
 });
 export const timeText = (at: string): string => TIME.format(new Date(at));
+
+const DAY = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+/** `2027-01-15` as `15 January`. */
+export const dayText = (day: string): string => DAY.format(new Date(`${day}T00:00:00Z`));

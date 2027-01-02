@@ -217,7 +217,7 @@ describe('the automatic way', () => {
     const got: AutomaticMessage[] = [];
     const counts = { sent: 0 };
     const outbox: Outbox = {
-      kinds: ['thank_you', 'birthday'],
+      texts: ['thank_you', 'birthday', 'thank_you_gift', 'offer'],
       restaurant: 'Sample Cafe',
       reserve: async () => counts.sent < limit && (counts.sent += 1) > 0,
       giveBack: async () => void (counts.sent -= 1),
@@ -231,6 +231,7 @@ describe('the automatic way', () => {
   const run = (shop: Shop, { outbox }: ReturnType<typeof pretend>, mayGoOn?: () => boolean) =>
     sendDue({
       ...{ dataDb: world.get().dataDb, session: { tenantId: shop.tenantId }, outbox },
+      rewards: () => world.rewards.calls,
       now: () => world.clock.now,
       ...(mayGoOn !== undefined ? { mayGoOn } : {}),
     });
@@ -283,7 +284,7 @@ describe('the automatic way', () => {
     expect(both.reduce((n, r) => n + r.sent, 0)).toBe(1);
     await run(shop, whatsApp);
     expect(whatsApp.got).toMatchObject([
-      { ...{ to: '+919000000001', guest: 'Meera', restaurant: 'Sample Cafe' }, kind: 'thank_you' },
+      { to: '+919000000001', fills: ['Meera', 'Sample Cafe'], text: 'thank_you' },
     ]);
     expect(whatsApp.got[0]?.page).toMatch(/^[0-9a-z]{16}-[0-9a-z]{16}$/);
     expect(whatsApp.counts.sent).toBe(1);
@@ -314,7 +315,7 @@ describe('the automatic way', () => {
     const { shop, people } = await open(2);
     const whatsApp = pretend(async (message) => {
       // The other one stops while this one is on its way.
-      const other = people.find((g) => !message.guest.includes(g.name ?? '-'));
+      const other = people.find((g) => !message.fills[0]?.includes(g.name ?? '-'));
       if (other !== undefined) await shop.stop(other);
       return { ok: true, id: 'wamid.one' };
     });

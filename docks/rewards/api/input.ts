@@ -120,11 +120,15 @@ export const pickInput = z
     ...forBill,
     what: z.union([
       z.strictObject({ offerId: id }),
+      z.strictObject({ giftId: id }),
       z.strictObject({ code: couponCode }),
       z.strictObject({ points: z.int().min(1).max(10_000_000) }),
     ]),
   })
-  .refine((p) => !('points' in p.what) || p.customerId !== null, 'Points belong to a guest');
+  .refine(
+    (p) => !('points' in p.what || 'giftId' in p.what) || p.customerId !== null,
+    'It belongs to a guest',
+  );
 export type PickInput = z.output<typeof pickInput>;
 
 /**

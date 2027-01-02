@@ -197,7 +197,7 @@ test('a guest gets points for a bill, and uses them on the next one', async ({ p
   await button(page, 'Offer or points').click();
   await page.getByLabel('Coupon code').fill('wrong');
   await button(page, 'Use code').click();
-  await expect(page.getByRole('alert')).toContainText('There is no offer with this code.');
+  await expect(page.getByRole('alert')).toContainText('There is no offer or gift with this code.');
   await page.getByLabel('Coupon code').fill('half');
   await button(page, 'Use code').click();
   await makeBill(page, 'Make bill for ₹105');

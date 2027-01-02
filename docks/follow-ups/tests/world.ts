@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
+import { standInDock } from '@flicker/dock-sdk/testing';
+import { rewardsCalls } from '@flicker/schemas';
 import { fakePunchCard, fakeRewards } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
@@ -55,7 +57,10 @@ export function followUpsWorld() {
       secret: 'unit-test-placeholder-only-value-not-real',
     });
     diners.mount(world.app, { openDocks: async () => ['follow-ups'] });
-    mountDocks(world.app, [dock], {
+    const other = standInDock({
+      ...{ id: 'rewards', number: 16, contract: rewardsCalls, calls: rewards.calls },
+    });
+    mountDocks(world.app, [dock, other], {
       diners,
       controlDb: world.databases.control,
       dataDb: world.dataDb,
@@ -142,6 +147,9 @@ export function followUpsWorld() {
     const turn = (enabled: boolean) =>
       setSwitch(tenantId, 'follow-ups', { approved: true, enabled });
     await turn(true);
+    /** Rewards, which makes the codes of gifts. */
+    const turnRewards = (enabled: boolean) =>
+      setSwitch(tenantId, 'rewards', { approved: true, enabled });
     const owner = as(place.owner);
     const till = async (role: 'owner' | 'manager' | 'waiter') => {
       const device = await place.till(role, `Till ${randomUUID()}`);
@@ -261,7 +269,7 @@ export function followUpsWorld() {
       superuser<T>(`SELECT * FROM dk_follow_ups_${table} WHERE tenant_id = $1`, [tenantId]);
     return {
       ...place,
-      ...{ owner, manager, turn, till, setTemplate, setRules, newGuest, visit, stop },
+      ...{ owner, manager, turn, turnRewards, till, setTemplate, setRules, newGuest, visit, stop },
       ...{ deleteGuest, tell, phoneOf, rows, startChat, numberOf, mayGoByItself },
     };
   }
@@ -270,5 +278,6 @@ export function followUpsWorld() {
     ...{ cluster, clock, dock, restaurant, superuser, setSwitch, endTrial },
     ...{ rewards, punchCard },
     get: () => world,
+    db: () => db,
   };
 }
