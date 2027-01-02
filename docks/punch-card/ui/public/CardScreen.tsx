@@ -14,6 +14,8 @@ export interface Answer {
   readonly restaurant: string;
   /** The same for every code of this restaurant. */
   readonly mark: string;
+  /** What is on, for the places of other docks on this page. */
+  readonly docks: readonly string[];
   readonly card: {
     readonly active: boolean;
     readonly stamps: number;
@@ -123,7 +125,7 @@ function Card({ place, card: code }: Kept) {
       <Loading />
     );
   }
-  const { restaurant, card } = data;
+  const { restaurant, card, docks } = data;
   const left = Math.max(card.stampsNeeded - card.stamps, 0);
   const { from, won, filledFrom, playing } = scene;
   return (
@@ -218,7 +220,7 @@ function Card({ place, card: code }: Kept) {
       </p>
       <QrDisplay value={window.location.href} label="Code of your card" />
       <SendOn restaurant={restaurant} />
-      <DinerSlot name="guest.messages" context={{ code: place }} />
+      <DinerSlot name="guest.messages" context={{ code: place }} only={docks} />
     </div>
   );
 }

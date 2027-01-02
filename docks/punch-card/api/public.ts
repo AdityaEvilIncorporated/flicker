@@ -85,6 +85,7 @@ export function registerPunchCardPublicRoutes(
       restaurant: deps.getPlace(c).restaurantName,
       mark: restaurantMark(session.tenantId),
       card,
+      docks: deps.guestDocks(c),
     });
   });
 }
