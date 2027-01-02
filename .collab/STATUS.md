@@ -1,9 +1,9 @@
 # Status
 
-Updated 2 January 2027, 09:40 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 09:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.6.0` (`6295ced9`), on the server and the four sites since 2 January, 09:21 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
-**`dev`, not live:** `v1.7.0` in the making: staff read and answer what guests write on WhatsApp, and the server answers by itself what guests often ask (PR 204).
+**Live:** `v1.7.0` (`cd60107b`), on the server and the four sites since 2 January, 09:43 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**`dev`, not live:** only that a release tries a refused upload to Cloudflare once more by itself (PR 205).
 **Open pull requests:** none.
 **Being built:** nothing.
 **Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.

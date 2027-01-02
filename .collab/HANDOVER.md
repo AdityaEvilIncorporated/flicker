@@ -12,10 +12,10 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.6.0` (`6295ced9`), on the server and the four sites since 2 January, 09:21 IST. `main` is at the same commit. It replaced `v1.5.0` (`ea5c63b7`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.7.0` (`cd60107b`), on the server and the four sites since 2 January, 09:43 IST. `main` is at the same commit. It replaced `v1.6.0` (`6295ced9`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0`, `v1.5.0` and `v1.6.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` to `v1.7.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
 
 ## 3. The releases
 
@@ -88,18 +88,18 @@ Its two database steps, 0104 in the control database and 1701 for restaurant dat
 
 Its two database steps, 1602 and 1702, are both for restaurant data and only add or allow more. They were tried on a restored backup first. Nobody has tried going back to `v1.5.0`: it should be safe for the records, but the codes that guests have would not work there. `infra/` is unchanged.
 
-`v1.7.0`, not live yet: pull request 204.
+`v1.7.0`, live: pull request 204.
 
 - **Staff read and answer what guests write on WhatsApp**, under "Replies on WhatsApp". An answer goes only within 24 hours after the guest wrote, and never after a stop.
 - **Automatic answers**, off until a manager switches them on. No AI model: the link to the menu, the guest's own page, up to seven questions that the restaurant typed, and always "Ask a person".
 - Both need the shared number at Meta, so until that is set up nothing changes for anybody.
 - Left for later: a question that a guest tapped is marked as read before the answer has left, and an answer that was on its way when the server stopped says so for good.
 
-Its two database steps, 1703 and 1704, are both for restaurant data and only add. `infra/` is unchanged.
+Its two database steps, 1703 and 1704, are both for restaurant data and only add. They were tried on a restored backup first. Nobody has tried going back to `v1.6.0`. `infra/` is unchanged. Cloudflare refused one upload of this release, and the same one went through a moment later. The next release tries again by itself (PR 205).
 
 ## 4. Open work, in this order
 
-1. Release `v1.7.0`. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. The next release, when there is something for it. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.
