@@ -774,10 +774,13 @@ describe('the monthly charge', () => {
     // One rupee confirmed the card and went back.
     expect((await r.orders())[0]).toMatchObject({ amount_paise: '100', counted: false });
     const [entry] = await r.entries();
-    await r.byHand(today, addDays(today, 2), { corrects: entry?.id, note: 'Autopay test' });
-    await live(r, 5);
+    // Until tomorrow, so that the charge is announced at once and not only a day later.
+    await r.byHand(today, addDays(today, 1), { corrects: entry?.id, note: 'Autopay test' });
+    await r.work();
+    expect((await r.orders())[1]).toMatchObject({ kind: 'monthly', status: 'waiting' });
+    await live(r, 4);
     expect(bank.charges.map((c) => c.amountPaise)).toEqual([PRICE]);
-    expect((await r.entries()).at(-1)).toMatchObject({ paise: PRICE, from: addDays(today, 3) });
+    expect((await r.entries()).at(-1)).toMatchObject({ paise: PRICE, from: addDays(today, 2) });
   });
 
   test('a notice that the service refuses is a failed try, and nothing is charged for it', async () => {

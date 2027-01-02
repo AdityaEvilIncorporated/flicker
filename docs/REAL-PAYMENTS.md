@@ -58,17 +58,21 @@ Now every restaurant can pay by hand. If anything is wrong, switch "Take real mo
 
 ## C. Autopay, a few days later
 
-Razorpay must tell the payer before each monthly charge: 24 hours before for UPI, 36 hours and 5 minutes for cards. Test mode cannot do that, so one real charge has to prove it. This takes about four days instead of a month, with a made-up restaurant at Rs 10 a month that has paid for nothing yet or was refunded:
+Razorpay must tell the payer before each monthly charge: 24 hours before for UPI, 36 hours and 5 minutes for cards. Test mode cannot do that, so one real charge has to prove it. With a made-up restaurant it takes two days instead of a month, and Rs 11: Rs 1 comes back by itself, and Rs 10 goes to our own Razorpay account, less its fee.
 
-1. Admin, its Billing: "Record payment" for a whole month from the day it is due, Rs 10, reference "autopay test".
-2. Ways to pay: switch on "Autopay by card". **No real restaurant may be on the server yet, or all of them are offered it.** Otherwise wait for a quiet moment, and switch it off again right after step 3. An approval that was given goes on.
-3. Its owner: Your plan, "Turn on autopay", with a real card. Rs 1 confirms the card and goes back by itself.
-4. Admin, its Billing: "Correct" the payment of step 1, so that it ends the day after tomorrow.
-5. Within minutes, between 9 and 21 o'clock, its owner gets an email with the day of the charge. **This is the step that failed in test mode.** If Billing shows a failed try instead, autopay stays off: note the reason it shows and ask Razorpay.
-6. On that day, from 10 o'clock, the charge goes out. Expected: a receipt by email, and "Paid online" in Billing.
-7. Refund it, and turn autopay off on the owner's page.
+Start between 9 and 20 o'clock, so that the email of step 7 comes at once.
 
-If all of it worked, leave "Autopay by card" on. Then do the same with "Autopay by UPI". A UPI charge can take 24 to 36 hours to show as paid.
+1. At Razorpay: Webhooks, the one that ends in `/api/pay/messages`, Edit, tick everything under `token`, save. Leave its secret alone. Without these events autopay works too, but a change at the bank shows later.
+2. Admin, a made-up restaurant that owes nothing: set one feature to Paid at Rs 10. Its owner agrees to it.
+3. Its Billing: "Record payment" for a whole month from today, Rs 10, reference "autopay-test".
+4. Ways to pay: switch on "Autopay by card". **All restaurants are offered it from then on.** If a real one is on the server, switch it off again right after step 5. An approval that was given goes on.
+5. Its owner: Your plan, "Turn on autopay", with a real card. Rs 1 confirms the card and goes back by itself. Ways to pay now shows a time under "Last message from it".
+6. Admin, its Billing: "Correct" the payment of step 3, so that it ends **tomorrow**. Any later, and the email comes a day or more later.
+7. Within minutes its owner gets an email with the day of the charge. **This is the step that failed in test mode.** If Billing shows a failed try instead, autopay stays off: note the reason it shows and ask Razorpay.
+8. The day after tomorrow, from 10 o'clock, the charge goes out. Expected: a receipt by email, and "Paid online" in Billing.
+9. Turn autopay off on the owner's page, and set the feature back to Free. Do not refund the Rs 10: the month would be due again.
+
+If all of it worked, leave "Autopay by card" on. Then do the same with "Autopay by UPI" and another made-up restaurant. A UPI charge can take 24 to 36 hours to show as paid.
 
 ## Why not Razorpay Subscriptions
 
