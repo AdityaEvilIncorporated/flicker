@@ -93,6 +93,22 @@ settings() {
     echo 'flicker/razorpay-live-id in the vault is not a live key, so nothing was sent.' >&2
     return 1
   }
+  # All six or none. They are made and saved as docs/WHATSAPP.md says.
+  local name key_name value wa='' wa_missing=''
+  for name in business-id number-id token app-secret verify guest-key; do
+    value=$(optional "flicker/whatsapp-$name") || return 1
+    if [ -z "$value" ]; then
+      wa_missing+=" flicker/whatsapp-$name"
+    else
+      key_name=$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')
+      [ "$name" != verify ] || key_name=VERIFY_TOKEN
+      wa+="WHATSAPP_$key_name=$value"$'\n'
+    fi
+  done
+  if [ -n "$wa" ] && [ -n "$wa_missing" ]; then
+    echo "Not in the vault, so nothing was sent:$wa_missing" >&2
+    return 1
+  fi
   # The four addresses are made from it, so a wrong one must stop here.
   [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
     echo 'flicker/web-address in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
@@ -109,6 +125,10 @@ settings() {
     echo "RAZORPAY_KEY_SECRET=$pay_key"
     echo "RAZORPAY_WEBHOOK_SECRET=$pay_hook"
   fi
+  if [ -n "$wa" ]; then
+    printf '%s' "$wa"
+    echo "WHATSAPP_LINKS=https://order.$base"
+  fi
   echo "TUNNEL_TOKEN=$tunnel"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
   echo "FLICKER_BACKUP_PUBLIC_KEY=$backup"
@@ -120,6 +140,14 @@ about_payments() {
     echo 'With the Razorpay keys.'
   else
     echo 'ATTENTION: WITHOUT the Razorpay keys, so nobody can pay online.' >&2
+  fi
+}
+
+about_whatsapp() {
+  if [[ "$1" == *WHATSAPP_TOKEN=* ]]; then
+    echo 'With the WhatsApp values.'
+  else
+    echo 'Without the WhatsApp values, so no message goes out by itself.'
   fi
 }
 
@@ -136,6 +164,7 @@ case "${1:-}" in
     all=$(set -e; settings)
     printf '%s\n' "$all" | on_server 'sudo flicker settings'
     about_payments "$all"
+    about_whatsapp "$all"
     ;;
   install)
     option=${2:-}

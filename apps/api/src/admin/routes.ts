@@ -33,6 +33,7 @@ import { mountPayAdmin, type PayDesk } from '../pay';
 import { createAdminAccess, type Member } from './access';
 import { lockDues, readAccount, setPaidDocks, startAgain } from '../dues';
 import { addDays, addMonths, dayInIndia } from './billing';
+import { mountMessageLimit, readMessages } from './messages';
 import { mountOrderingSwitch, readOrderingStop, stoppedRestaurants } from './ordering';
 import { mountSiteEditor } from './site';
 import {
@@ -485,6 +486,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
   mountSiteEditor(app, { read, change });
   mountEnquiryAdmin(app, { read, change }, now);
   mountPayAdmin(app, { access: { read, change }, desk: options.pay });
+  mountMessageLimit(app, { change, tell: tellAfterwards, reason });
   mountOrderingSwitch(app, { change, live, tell: tellAfterwards, reasonBody, now });
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
@@ -784,6 +786,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             here: await readOrderingStop(tx, id),
             everywhere: await readOrderingStop(tx, null),
           },
+          messages: await readMessages(tx, id, new Date(now())),
           seen: await lastPriceChange(tx, id),
           suspendAdvice: advice ?? null,
         };

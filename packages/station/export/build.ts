@@ -69,6 +69,10 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   pay_orders: 'Requests for payment. Each one that was paid had a receipt by email.',
   pay_refunds: 'Money we sent back. The payment service told your bank.',
   pay_settings: 'Which ways to pay we offer.',
+  whatsapp_chats:
+    'Codes that tell which guest wrote to you on WhatsApp. Their answers are in the file.',
+  whatsapp_counts: 'How many messages went out by themselves each month. Each one is in the file.',
+  whatsapp_number: 'How our own WhatsApp number is. It says nothing about a restaurant.',
   tenant_prices: 'Owners are told the total and never the price of one feature.',
 };
 

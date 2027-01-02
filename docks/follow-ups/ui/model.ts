@@ -1,8 +1,9 @@
+import type { WhatsAppView } from '../api/index';
 import type { Result } from '../api/results';
 import type { GuestView, Rules } from '../api/store';
 import type { Kind, MessageState } from '../db/schema';
 
-export type { GuestView, Kind, MessageState, Result, Rules };
+export type { GuestView, Kind, MessageState, Result, Rules, WhatsAppView };
 
 export const PATH = '/api/docks/follow-ups';
 export const SEND = '#/d/follow-ups/send';
@@ -67,3 +68,6 @@ export const DAYS = Array.from({ length: 31 }, (_, i) => ({
 /** `05-14` as `14 May`. */
 export const birthdayText = (birthday: string): string =>
   `${Number(birthday.slice(3))} ${MONTHS[Number(birthday.slice(0, 2)) - 1]?.label ?? ''}`;
+/** The year 2000 has a 29 February. */
+export const isDay = (month: string, day: string) =>
+  new Date(Date.UTC(2000, Number(month) - 1, Number(day))).getUTCDate() === Number(day);

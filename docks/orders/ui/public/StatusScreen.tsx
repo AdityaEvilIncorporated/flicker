@@ -172,6 +172,7 @@ function Order({
       <p className="text-center text-caption text-on-surface-variant">
         Tax, if any, is on the bill. This page updates by itself.
       </p>
+      <DinerSlot name="guest.messages" context={{ code }} only={docks} />
     </div>
   );
 }

@@ -38,6 +38,7 @@ const STILL_EMPTY: readonly string[] = [
   'dk_follow_ups_feedback',
   'dk_follow_ups_guests',
   'dk_follow_ups_messages',
+  'dk_follow_ups_replies',
   'dk_follow_ups_visits',
   'dk_games_members',
   'dk_kitchen_items',

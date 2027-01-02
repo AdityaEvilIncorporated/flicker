@@ -4,6 +4,7 @@ import { createBrevoEmailAdapter } from '@flicker/station/auth';
 import { docks, eventConsumers, syncKinds } from './docks';
 import { createRazorpay } from './pay';
 import { startApi } from './start';
+import { createMeta } from './whatsapp';
 
 const logger = createLogger();
 
@@ -67,6 +68,31 @@ async function main() {
   // The real server never has this. Without it, it does not start with test keys.
   const allowTestKeys = process.env['FLICKER_PAY_TEST_KEYS']?.trim() === 'allowed';
 
+  // All or none: without them no message goes out by itself.
+  const whatsAppNames = [
+    'WHATSAPP_BUSINESS_ID',
+    'WHATSAPP_NUMBER_ID',
+    'WHATSAPP_TOKEN',
+    'WHATSAPP_APP_SECRET',
+    'WHATSAPP_VERIFY_TOKEN',
+    'WHATSAPP_GUEST_KEY',
+    'WHATSAPP_LINKS',
+  ] as const;
+  const whatsApp = whatsAppNames.some((n) => process.env[n]?.trim())
+    ? {
+        meta: createMeta({
+          businessId: requiredEnv(whatsAppNames[0]),
+          numberId: requiredEnv(whatsAppNames[1]),
+          token: requiredEnv(whatsAppNames[2]),
+          appSecret: requiredEnv(whatsAppNames[3]),
+          verifyToken: requiredEnv(whatsAppNames[4]),
+          links: requiredEnv(whatsAppNames[6]),
+        }),
+        guestKey: requiredEnv(whatsAppNames[5]),
+        links: requiredEnv(whatsAppNames[6]),
+      }
+    : undefined;
+
   let closing = false;
   const api = await startApi({
     urls: {
@@ -92,6 +118,7 @@ async function main() {
     ...(backupStatus ? { backupStatus } : {}),
     ...(version !== undefined ? { version } : {}),
     ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
+    ...(whatsApp !== undefined ? { whatsApp } : {}),
     docks,
     eventConsumers,
     syncKinds,

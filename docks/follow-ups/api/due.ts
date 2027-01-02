@@ -1,5 +1,5 @@
 import { businessDate } from '@flicker/money';
-import { getCustomers } from '@flicker/station/customers';
+import { getCustomers, standingConsents } from '@flicker/station/customers';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Kind } from '../db/schema';
 import { birthdaysOn, LIMIT_DAYS, THANK_YOU_HOURS, WIN_BACK_DAYS } from '../rules';
@@ -14,6 +14,8 @@ export interface Due {
   /** The day of the visit, or the year of the birthday. */
   readonly about: string;
   readonly template: Template;
+  /** The yes that they gave by opening the chat. It may not hold any more. */
+  readonly chatConsentId: string | null;
 }
 export type DueFor = Due & { readonly name: string | null };
 type Look = Pick<Act, 'tx' | 'session' | 'at'>;
@@ -27,7 +29,7 @@ async function candidates(
   { tx, session, at }: Look,
   rules: Rules,
   templates: readonly Template[],
-  guestId?: string,
+  { guestId, chatting = false }: { readonly guestId?: string; readonly chatting?: boolean } = {},
 ): Promise<Due[]> {
   const { tenantId } = session;
   const now = sql`${at.toISOString()}::timestamptz`;
@@ -76,6 +78,7 @@ async function candidates(
     customer_id: string;
     kind: Kind;
     about: string;
+    chat_consent_id: string | null;
   }>(sql`
     WITH last AS (
       SELECT v.guest_id, max(v.visited_at) AS at FROM dk_follow_ups_visits v
@@ -90,7 +93,7 @@ async function candidates(
                   AND m.kind = f.kind AND m.about = f.about AND m.state <> 'cancelled')
        ORDER BY f.guest_id, f.turn
     )
-    SELECT o.guest_id, g.customer_id, o.kind, o.about FROM one o
+    SELECT o.guest_id, g.customer_id, o.kind, o.about, g.chat_consent_id FROM one o
       JOIN dk_follow_ups_guests g ON g.tenant_id = ${tenantId} AND g.id = o.guest_id
       CROSS JOIN LATERAL (
         SELECT count(*) AS n, max(m.begun_at) AS newest FROM dk_follow_ups_messages m
@@ -102,6 +105,7 @@ async function candidates(
        AND (had.newest IS NULL
             OR (had.newest AT TIME ZONE 'Asia/Kolkata')::date < ${today}::date)
        ${guestId === undefined ? sql`` : sql`AND o.guest_id = ${guestId}`}
+       ${chatting ? sql`AND g.chat_consent_id IS NOT NULL` : sql``}
      ORDER BY o.turn, o.since DESC, o.guest_id`);
   return rows.flatMap((r) => {
     const template = kinds.get(r.kind);
@@ -114,6 +118,7 @@ async function candidates(
             kind: r.kind,
             about: r.about,
             template,
+            chatConsentId: r.chat_consent_id,
           },
         ];
   });
@@ -127,12 +132,15 @@ export async function listDue(
   look: Look,
   limit: number,
   rules?: Rules,
+  /** Only those who opened the restaurant's chat on WhatsApp, and have not stopped since. */
+  chatting = false,
 ): Promise<{ readonly due: DueFor[]; readonly more: boolean }> {
   const { tx, session } = look;
   const all = await candidates(
     look,
     rules ?? (await newestRules(look)),
     await newestTemplates(look),
+    { chatting },
   );
   const due: DueFor[] = [];
   for (let from = 0; from < all.length && due.length <= limit; from += STEP) {
@@ -146,7 +154,15 @@ export async function listDue(
         )
       ).map((p) => [p.id, p]),
     );
+    const open = chatting
+      ? await standingConsents(
+          tx,
+          session.tenantId,
+          some.flatMap((d) => d.chatConsentId ?? []),
+        )
+      : undefined;
     for (const one of some) {
+      if (open !== undefined && !open.has(one.chatConsentId ?? '')) continue;
       const person = people.get(one.customerId);
       if (person?.messages.agreed === true) due.push({ ...one, name: person.name });
     }
@@ -156,6 +172,6 @@ export async function listDue(
 
 /** What is due for one guest, if anything. Lock the guest first. */
 export async function dueFor(look: Look, rules: Rules, guestId: string): Promise<Due | undefined> {
-  const [one] = await candidates(look, rules, await newestTemplates(look), guestId);
+  const [one] = await candidates(look, rules, await newestTemplates(look), { guestId });
   return one;
 }

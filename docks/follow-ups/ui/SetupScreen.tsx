@@ -11,6 +11,7 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Empty, Field, PageHeader, Select, TextArea, Toggle, useToast } from '@flicker/ui';
 import { useState } from 'react';
+import { AUTOMATIC_FOOTER, AUTOMATIC_TEXTS, automaticMessage, STOP_BUTTON } from '../automatic';
 import { FIRST_DAYS, FIRST_HOURS, FIRST_WORDS, wholeMessage } from '../rules';
 import {
   KIND_LIST,
@@ -21,13 +22,14 @@ import {
   type Kind,
   type Rules,
   type Template,
+  type WhatsAppView,
 } from './model';
 import { REASONS } from './reasons';
 
 /** The messages and the rules, or one message: what follows `setup/` says which. */
 export default function SetupScreen({ canChange, rest }: ScreenProps) {
   const templates = useServer<{ templates: Template[] }>(`${PATH}/templates`, { live: true });
-  const rules = useServer<{ rules: Rules; connected: boolean }>(`${PATH}/rules`);
+  const rules = useServer<{ rules: Rules; whatsApp: WhatsAppView }>(`${PATH}/rules`);
   const [first = ''] = rest.split('/');
   const kind = KIND_LIST.find((k) => k === first);
   const found = templates.data?.templates;
@@ -41,6 +43,7 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
           key={kind}
           kind={kind}
           template={found.find((t) => t.kind === kind)}
+          automatic={rules.data?.rules.way === 'automatic'}
           canChange={canChange}
           onSaved={templates.reload}
         />
@@ -72,8 +75,9 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
           {rules.data ? (
             <RulesForm
               rules={rules.data.rules}
-              connected={rules.data.connected}
+              whatsApp={rules.data.whatsApp}
               canChange={canChange}
+              onSaved={rules.reload}
             />
           ) : (
             <Waiting error={rules.error} reload={rules.reload} what="the rules" />
@@ -98,11 +102,14 @@ function whenText(kind: Kind, template: Template | undefined): string {
 function MessageForm({
   kind,
   template,
+  automatic,
   canChange,
   onSaved,
 }: {
   kind: Kind;
   template: Template | undefined;
+  /** The server sends, and WhatsApp approved the words. */
+  automatic: boolean;
   canChange: boolean;
   onSaved: () => void;
 }) {
@@ -148,7 +155,7 @@ function MessageForm({
     <>
       <PageHeader back={SETUP} title={KIND_NAMES[kind]} />
       <Toggle
-        label="Suggest this message"
+        label={automatic ? 'Send this message' : 'Suggest this message'}
         checked={form.active}
         disabled={off}
         onChange={(active) => set({ active })}
@@ -177,27 +184,35 @@ function MessageForm({
           onChange={(e) => set({ days: e.target.value })}
         />
       )}
-      <TextArea
-        label="Message"
-        hint="{name} and {restaurant} are filled in for each guest."
-        rows={4}
-        maxLength={600}
-        value={form.words}
-        disabled={off}
-        onChange={(e) => set({ words: e.target.value })}
-      />
+      {!automatic && (
+        <TextArea
+          label="Message"
+          hint="{name} and {restaurant} are filled in for each guest."
+          rows={4}
+          maxLength={600}
+          value={form.words}
+          disabled={off}
+          onChange={(e) => set({ words: e.target.value })}
+        />
+      )}
       <section aria-labelledby="example" className="flex flex-col gap-1">
         <h2 id="example" className="text-label-lg">
           How it looks
         </h2>
         <p className="panel p-4 break-words whitespace-pre-line">
-          {wholeMessage(form.words, {
-            name: 'Meera',
-            restaurant: 'your restaurant',
-            page: '(link)',
-          })}
+          {automatic
+            ? `${automaticMessage(kind, 'Meera', 'your restaurant')}\n\n${AUTOMATIC_FOOTER}`
+            : wholeMessage(form.words, {
+                name: 'Meera',
+                restaurant: 'your restaurant',
+                page: '(link)',
+              })}
         </p>
-        <Hint>The last line is in every message, so that a guest can always stop.</Hint>
+        <Hint>
+          {automatic
+            ? `With two buttons: ${AUTOMATIC_TEXTS[kind].button}, and ${STOP_BUTTON}. WhatsApp approved these words, so they cannot be changed here.`
+            : 'The last line is in every message, so that a guest can always stop.'}
+        </Hint>
       </section>
       <Problem text={problem} />
       <Button busy={busy} disabled={off || !ok} onClick={save}>
@@ -225,12 +240,14 @@ function isReviewLink(text: string): boolean {
 
 function RulesForm({
   rules,
-  connected,
+  whatsApp: { phone, name, limit, sent, stuck, texts },
   canChange,
+  onSaved,
 }: {
   rules: Rules;
-  connected: boolean;
+  whatsApp: WhatsAppView;
   canChange: boolean;
+  onSaved: () => void;
 }) {
   const online = useOnline();
   const toast = useToast();
@@ -244,6 +261,9 @@ function RulesForm({
     to: String(rules.toMinute),
     review: rules.reviewUrl ?? '',
   });
+  const connected = phone !== null && limit > 0;
+  const automatic = form.way === 'automatic';
+  const waiting = KIND_LIST.filter((k) => texts[k] !== 'approved').map((k) => KIND_NAMES[k]);
   const set = (changes: Partial<typeof form>) => {
     setForm({ ...form, ...changes });
     setId(crypto.randomUUID());
@@ -265,6 +285,7 @@ function RulesForm({
       });
       toast('Saved');
       setId(crypto.randomUUID());
+      onSaved();
     }, setProblem);
   return (
     <>
@@ -309,13 +330,22 @@ function RulesForm({
         label="Send by itself"
         hint={
           connected
-            ? 'WhatsApp charges for each message. Switched off, staff press Send.'
-            : 'Not possible yet: WhatsApp has to be connected first. Until then staff press Send.'
+            ? `To guests who tap "Get messages on WhatsApp" on your menu or punch card. Messages come from ${name ?? phone} and name your restaurant. Staff can still write to the others.`
+            : 'Not switched on for your restaurant yet. Ask us for it. Until then staff press Send.'
         }
-        checked={form.way === 'automatic'}
+        checked={automatic}
         disabled={off || (!connected && form.way === 'tap')}
         onChange={(on) => set({ way: on ? 'automatic' : 'tap' })}
       />
+      {automatic && connected && (
+        <p role="status" className="text-on-surface-variant">
+          {stuck
+            ? 'Messages wait just now, because something is wrong at WhatsApp. We are on it.'
+            : waiting.length > 0
+              ? `WhatsApp has not approved these yet: ${waiting.join(', ')}.`
+              : `${sent} of ${limit} sent this month.`}
+        </p>
+      )}
       <Problem text={problem} />
       <Button busy={busy} disabled={off || !reviewOk || !hoursOk} onClick={save}>
         Save rules

@@ -83,6 +83,14 @@ export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   setupList: SetupListPrice;
   stopped: string[];
   ordering: { here: OrderingStop; everywhere: OrderingStop };
+  /** WhatsApp messages that go out without staff. */
+  messages: {
+    limit: number;
+    sent: number;
+    /** Of our number. Null while there is none that works. */
+    phone: string | null;
+    problem: string | null;
+  };
   seen: string | null;
   suspendAdvice: Advice | null;
 };

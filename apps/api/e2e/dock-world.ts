@@ -29,6 +29,7 @@ import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
+import type { MetaService } from '../src/whatsapp';
 
 /** Nothing may be sent to a guest at night, and the browser tests run at any hour: then it is noon. */
 function byDay(): Date {
@@ -38,6 +39,21 @@ function byDay(): Date {
   // Of the same day, as the browser has the real clock and both must mean the same by "today".
   return new Date(now - time + 12 * hour);
 }
+
+/** Stands in for WhatsApp: nothing leaves this process, and whatever is posted counts as from there. */
+const pretendMeta: MetaService = {
+  businessId: '200000001',
+  numberId: '100000001',
+  isFromMeta: () => true,
+  isOurCheck: () => false,
+  number: async () => ({ phone: '+91 90000 99999', name: 'Sample Messages', registered: true }),
+  subscribe: async () => undefined,
+  register: async () => undefined,
+  texts: async () => ({ thank_you: 'approved', win_back: 'approved', birthday: 'waiting' }),
+  addText: async () => 'waiting',
+  send: async ({ id }) => ({ ok: true, id: `wamid.${id}` }),
+  answer: async () => undefined,
+};
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */
 export async function startDockWorld(port: number) {
@@ -128,6 +144,10 @@ export async function startDockWorld(port: number) {
     allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
     allowLoopbackHttp: true,
     emailAdapter,
+    whatsApp: {
+      ...{ meta: pretendMeta, guestKey: '0'.repeat(64), links: 'http://127.0.0.1:4174' },
+      now: byDay,
+    },
     name: 'Public Name',
     logger: createLogger({ write: () => undefined }),
     port,

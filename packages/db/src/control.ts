@@ -24,6 +24,8 @@ export const tenants = pgTable('tenants', {
   createdBy: uuid('created_by'),
   /** Since when diners cannot order in the app here. */
   orderingStoppedAt: timestamp('ordering_stopped_at', { withTimezone: true }),
+  /** The most WhatsApp messages the server may send for it in a month. 0: none. */
+  whatsappLimit: integer('whatsapp_limit').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -451,4 +453,37 @@ export const tenantTextNotices = pgTable('tenant_text_notices', {
   page: text('page').$type<SitePage>().notNull(),
   number: integer('number').notNull(),
   toldAt: timestamp('told_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The number that writes for every restaurant. One row. */
+export const whatsappNumber = pgTable('whatsapp_number', {
+  one: boolean('one').notNull(),
+  numberId: text('number_id'),
+  phone: text('phone'),
+  name: text('name'),
+  problem: text('problem'),
+  texts: jsonb('texts')
+    .$type<
+      Partial<Record<'birthday' | 'thank_you' | 'win_back', 'waiting' | 'approved' | 'refused'>>
+    >()
+    .notNull(),
+  checkAt: timestamp('check_at', { withTimezone: true }).notNull(),
+  pausedUntil: timestamp('paused_until', { withTimezone: true }),
+  pausedFor: text('paused_for'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Which restaurants a guest opened a chat with. `guest` is a keyed hash of their number. */
+export const whatsappChats = pgTable('whatsapp_chats', {
+  tenantId: uuid('tenant_id').notNull(),
+  guest: text('guest').notNull(),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+  writtenAt: timestamp('written_at', { withTimezone: true }),
+});
+
+export const whatsappCounts = pgTable('whatsapp_counts', {
+  tenantId: uuid('tenant_id').notNull(),
+  /** The first day of it. */
+  month: date('month').notNull(),
+  sent: integer('sent').notNull(),
 });

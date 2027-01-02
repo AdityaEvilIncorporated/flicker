@@ -1,11 +1,11 @@
 # Status
 
-Updated 2 January 2027, 03:40 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 08:00 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on, and "Take real money" is off. Real restaurants may be approved (D-049).
-**`dev`, not live:** nothing but notes.
-**Open pull requests:** 191, a livelier punch card, for the next release. Its author is adding an easy way to the card from the page at the table. PR 193, Google Wallet, is closed without merging: the owner dropped it.
-**Being built:** follow-ups by WhatsApp that go out by themselves (steps 1701 and, in the control database, 0104).
+**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**`dev`, not live:** `v1.5.0`, described in `HANDOVER.md`, part 3: a livelier punch card that guests start at the table, and follow-ups by WhatsApp that go out by themselves.
+**Open pull requests:** none but the release itself.
+**Being built:** gifts with the WhatsApp messages.
 **Broken:** nothing that is known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -26,7 +26,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 | D07 Printing | 95% | A try on a real printer |
 | D15 Punch card | 100% | |
 | D16 Rewards | 95% | Prepaid credit is built, and only the test restaurant can sell it until a CA or lawyer has looked |
-| D17 Follow-ups | 80% | Sending by itself needs the owner's WhatsApp business account and a price per message. Until then staff send by hand |
+| D17 Follow-ups | 90% | Sending by itself is built and never tried with the real Meta. It needs the owner's account there (`docs/WHATSAPP.md`). Until then staff send by hand |
 | D18 Games | 95% | A CA or lawyer, before it opens to real restaurants (D-040) |
 | D04 Payments by guests | 90% | A gateway that confirms UPI by itself |
 | D09 Shifts and cash | 100% | |
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. The next release: PR 191 with the rest of the punch card work, and the WhatsApp sending when it is ready.
+1. Release `v1.5.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
@@ -53,7 +53,7 @@ Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac; stays out o
 
 | No. | What | Needed before |
 |---|---|---|
-| O-5 | Restaurants paying us: the test keys work. Ask Razorpay whether recurring cards, UPI and UPI Autopay are on for the live account, and whether announcing a charge works for cards in test mode. Then live keys and "Take real money" | Online payment |
+| O-5 | Restaurants paying us: paying by hand works with real money. Left is the autopay trial, part C of `docs/REAL-PAYMENTS.md` | Online payment |
 | O-8 | Choose what protects the daily requests at Cloudflare (`infra/edge/README.md`). The lead recommends a domain of our own | Printing QR codes |
 | O-10 | Tries on real phones, each role on the live site | The first real restaurant |
 | O-11 | A trial begins at the approval, not when the owner agrees, so an owner who agrees late loses days. Leave it, or begin it at the yes? | Nothing, a choice |

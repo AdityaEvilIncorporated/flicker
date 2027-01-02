@@ -237,6 +237,12 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByLabel('Menu: price a month')).toHaveValue('480');
   await expect(boss.getByLabel('Setup, once')).toHaveValue('4500');
 
+  await boss.getByRole('tab', { name: 'Overview' }).click();
+  await boss.getByLabel('Most messages a month').fill('300');
+  await why(boss, 'Change limit', 'Wants messages to go by themselves');
+  await expect(boss.getByText('0 of 300 sent this month')).toBeVisible();
+  await boss.getByLabel('Most messages a month').scrollIntoViewIfNeeded();
+  await check(boss, 'messages-limit');
   await boss.getByRole('tab', { name: 'Private data' }).click();
   await expect(boss.getByText('Front till')).toBeHidden();
   await why(boss, 'View private data', 'Owner asked for help with a till');

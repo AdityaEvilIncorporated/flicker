@@ -19,6 +19,7 @@ import * as t from '../db/schema';
 import { followUpsManifest } from '../manifest';
 import { isQuiet } from '../rules';
 import { listDue } from './due';
+import { forgetOldReplies } from './heard';
 import { agree, setBirthday, stopByStaff, takeRow } from './guests';
 import {
   agreeInput,
@@ -51,14 +52,26 @@ import {
 } from './store';
 
 export { createFollowUpsConsumer, followUpsConsumer } from './events';
-export type { WhatsAppMessage } from './sender';
 export {
-  createWhatsApp,
+  asksToStop,
+  findOwnMessage,
+  noteReply,
+  noteReport,
+  noteStop,
+  openChat,
+  type Reply,
+  type Report,
+} from './heard';
+export { startCodeIn, startText } from '../automatic';
+export {
   sendDue,
-  type WhatsApp,
-  type WhatsAppAccount,
+  type AutomaticAnswer,
+  type AutomaticMessage,
+  type Outbox,
   type SendDueOptions,
 } from './sender';
+export { AUTOMATIC_FOOTER, AUTOMATIC_LANGUAGE, AUTOMATIC_TEXTS, STOP_BUTTON } from '../automatic';
+export { KINDS, type Kind } from '../db/schema';
 export type { Result } from './results';
 export type { GuestView, Rules } from './store';
 
@@ -87,17 +100,37 @@ function principalOf(c: Ctx): Principal {
   return principal;
 }
 
+/** The WhatsApp number that writes for every restaurant, as it is for one of them. */
+export interface WhatsAppView {
+  /** The number as guests see it. Null while the server has none that works. */
+  readonly phone: string | null;
+  /** The name that guests see. */
+  readonly name: string | null;
+  /** The most messages for this restaurant in this calendar month. 0: none goes by itself. */
+  readonly limit: number;
+  readonly sent: number;
+  /** Something is wrong at WhatsApp, so nothing goes now. */
+  readonly stuck: boolean;
+  readonly texts: Readonly<Partial<Record<t.Kind, 'waiting' | 'approved' | 'refused'>>>;
+}
+/** The server's side of it is in apps/api/src/whatsapp. */
+export type WhatsAppFor = (tenantId: string) => Promise<WhatsAppView>;
+const NO_WHATSAPP: WhatsAppFor = async () => ({
+  ...{ phone: null, name: null, limit: 0, sent: 0, stuck: false, texts: {} },
+});
+
 export interface FollowUpsOptions {
   readonly now?: () => Date;
-  /** Whether WhatsApp is connected for this restaurant. Until it is, nothing can be made automatic. */
-  readonly isConnected?: (tenantId: string) => Promise<boolean>;
+  /** Left out, nothing can be made automatic. */
+  readonly whatsApp?: WhatsAppFor;
 }
 type Settled = Required<FollowUpsOptions>;
+const isConnected = ({ phone, limit }: WhatsAppView) => phone !== null && limit > 0;
 
 function registerRoutes(
   app: Hono<StationEnv>,
   deps: DockRouteDeps,
-  { now, isConnected }: Settled,
+  { now, whatsApp }: Settled,
 ): void {
   /** Cashiers, managers and owners: whoever keeps customer records and may see a number. */
   const mayServe = requirePermission('customers.phone');
@@ -145,14 +178,16 @@ function registerRoutes(
   // How and what
 
   app.get('/rules', mayServe, async (c) => {
-    const connected = await isConnected(deps.getSession(c).tenantId);
-    return c.json(await look(c, async (act) => ({ rules: await newestRules(act), connected })));
+    const view = await whatsApp(deps.getSession(c).tenantId);
+    return c.json(
+      await look(c, async (act) => ({ rules: await newestRules(act), whatsApp: view })),
+    );
   });
 
   app.post('/rules', mayManage, async (c) => {
     const input = await readJson(c, rulesInput);
     // Asked before the transaction begins (L-067).
-    const connected = await isConnected(deps.getSession(c).tenantId);
+    const connected = isConnected(await whatsApp(deps.getSession(c).tenantId));
     return change(c, async (act) => {
       if (input.way === 'automatic' && !connected) refuse('not_connected');
       const { tx, session, staffId } = act;
@@ -581,13 +616,15 @@ function registerRoutes(
 
 export function createFollowUpsDock({
   now = () => new Date(),
-  isConnected = async () => false,
+  whatsApp = NO_WHATSAPP,
 }: FollowUpsOptions = {}) {
   return defineDock({
     manifest: followUpsManifest,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, { now, isConnected }),
-    registerPublicRoutes: (app, deps) => registerFollowUpsPublicRoutes(app, deps, now),
+    registerRoutes: (app, deps) => registerRoutes(app, deps, { now, whatsApp }),
+    registerPublicRoutes: (app, deps) =>
+      registerFollowUpsPublicRoutes(app, deps, { now, whatsApp }),
     registerDinerRoutes: (app, deps) => registerFollowUpsDinerRoutes(app, deps, now),
+    onTick: ({ tx, session, now: at }) => forgetOldReplies({ tx, session, at }),
     /** A message that is due is not open work: switched off, it is simply not sent. */
     openItems: async () => [],
     // Whoever wants no more messages can always say so, and what was opened can be decided.
