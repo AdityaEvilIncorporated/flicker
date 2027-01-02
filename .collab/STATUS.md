@@ -1,12 +1,12 @@
 # Status
 
-Updated 2 January 2027, 12:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 13:45 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.7.2` (`9fd91bac`), on the server and the four sites since 2 January, 12:46 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
+**Live:** `v1.7.3` (`6c8fd676`), on the server and the four sites since 2 January, 13:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
 **`dev`, not live:** nothing but notes.
 **Open pull requests:** none.
 **Being built:** nothing.
-**Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.
+**Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed every time since. `new-version.spec.ts:59` failed once too, when a reload without internet did not finish in time, and passed 35 times since. Why is not known for either. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
 

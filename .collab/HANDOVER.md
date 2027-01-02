@@ -12,7 +12,7 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.7.2` (`9fd91bac`), on the server and the four sites since 2 January, 12:46 IST. `main` is at the same commit. It replaced `v1.7.1` (`1705eb15`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.7.3` (`6c8fd676`), on the server and the four sites since 2 January, 13:36 IST. `main` is at the same commit. It replaced `v1.7.2` (`9fd91bac`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
 - A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` to `v1.7.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
@@ -107,6 +107,12 @@ Its two database steps, 1703 and 1704, are both for restaurant data and only add
 - **A till rings on every page** for a guest's order, call or UPI payment (T-143). Before, it rang only on Home, on the pages for these, and when it was locked.
 - When a message of the payment service is refused, the log has `pay.message_refused` with `missing`, `malformed` or `wrong`. `wrong` most likely means that the saved secret is not the one the service uses.
 - No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.1`, or the new ring on the live site.
+
+`v1.7.3`, live: pull request 212.
+
+- **A guest cannot say that they paid** (T-144, decided by the owner). The till rings as soon as they go to pay by UPI, and staff are asked until they answer or the guest says that they did not pay. Only staff record the payment.
+- Once less is due than what the guest went to pay, their phone offers no way to pay it. Staff can clear the question on a bill that is paid already with "It did not come".
+- No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.2`, or the new steps on the live site.
 
 ## 4. Open work, in this order
 
