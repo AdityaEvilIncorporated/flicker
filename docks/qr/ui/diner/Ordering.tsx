@@ -323,6 +323,7 @@ export function Ordering({
       {page === 'orders' && (
         <OrdersView
           orders={list}
+          billComes={state.data.paying === true}
           waitMinutes={state.data.service.waitMinutes}
           change={change}
           onMenu={home}

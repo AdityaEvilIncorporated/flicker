@@ -36,7 +36,7 @@ the restaurant. No payment company is in between, so nothing here can see the mo
   one tap (`confirm`), by the same rules as any other. The guest's page says `received` only after that,
   and no more once the payment was taken back
 - Going to the UPI app holds the amount for 5 minutes, so that two phones do not pay the same. Saying
-  "I have paid" holds it until staff answer, and is always kept, because money may have moved
+  "Tell staff I paid" holds it until staff answer, and is always kept, because money may have moved
 - Is a claim more than what is still to pay, or did staff write down a UPI payment of the same sum since the
   guest began, staff are asked first: it is counted already, or it came as
   well. Then there is money to give back

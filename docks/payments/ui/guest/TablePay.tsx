@@ -390,7 +390,7 @@ function Paying({
         )}
       </div>
       <Button block busy={busy} onClick={() => void tell('said')}>
-        I have paid {sum}
+        Tell staff I paid {sum}
       </Button>
       <Button block look="secondary" disabled={busy} onClick={() => void tell('stop')}>
         I did not pay
