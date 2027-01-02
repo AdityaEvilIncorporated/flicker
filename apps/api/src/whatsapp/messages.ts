@@ -48,6 +48,8 @@ const status = z.object({
     .optional()
     .catch(undefined),
 });
+/** A button of ours, or a line of a list. */
+const choice = z.object({ id: text, title: text.optional().catch(undefined) });
 const incoming = z.object({
   id: providerId,
   from: z.string().optional(),
@@ -56,7 +58,7 @@ const incoming = z.object({
   text: z.object({ body: text }).optional().catch(undefined),
   button: z.object({ text: text.optional(), payload: text.optional() }).optional().catch(undefined),
   interactive: z
-    .object({ button_reply: z.object({ id: text, title: text.optional().catch(undefined) }) })
+    .object({ button_reply: choice.optional(), list_reply: choice.optional() })
     .optional()
     .catch(undefined),
   context: z.object({ id: providerId }).optional().catch(undefined),
@@ -116,13 +118,14 @@ export function readMessage(body: unknown, businessId: string, now: Date): Heard
         const phone = phoneOf(one.from);
         // WhatsApp can leave the number out for somebody who goes by a name. Without it we know nobody.
         if (phone === undefined) continue;
-        const tapped = one.button ?? one.interactive?.button_reply;
+        const chosen = one.interactive?.button_reply ?? one.interactive?.list_reply;
+        const tapped = one.button ?? chosen;
         heard.replies.push({
           ...{ numberId, providerId: one.id, phone, at: timeOf(one.timestamp, now) },
           answers: one.context?.id,
           kind: tapped !== undefined ? 'button' : one.type === 'text' ? 'text' : 'other',
-          body: one.text?.body ?? one.button?.text ?? one.interactive?.button_reply.title,
-          button: one.button?.payload ?? one.interactive?.button_reply.id,
+          body: one.text?.body ?? one.button?.text ?? chosen?.title,
+          button: one.button?.payload ?? chosen?.id,
         });
       }
       for (const one of readAll(found.data.user_preferences, preference)) {

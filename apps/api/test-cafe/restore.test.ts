@@ -35,6 +35,7 @@ const STILL_EMPTY: readonly string[] = [
   'dk_bar_bills',
   'dk_bar_dry_days',
   'dk_catering_answers',
+  'dk_follow_ups_answers',
   'dk_follow_ups_feedback',
   'dk_follow_ups_guests',
   'dk_follow_ups_messages',

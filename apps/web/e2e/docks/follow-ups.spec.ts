@@ -70,6 +70,42 @@ const ownPage = (page: Page) =>
     },
     `${AT}/guests/${page.url().split('/').pop() ?? ''}/link`,
   );
+/** What a guest writes to our number, as WhatsApp tells it. */
+async function write(body: string, tapped?: string) {
+  const sent = await fetch('http://127.0.0.1:3000/api/whatsapp/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: '200000001',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: '100000001' },
+                messages: [
+                  {
+                    ...{ id: `wamid.${crypto.randomUUID()}`, from: `91${NUMBER}` },
+                    timestamp: String(Math.floor(Date.now() / 1000)),
+                    ...(tapped === undefined
+                      ? { type: 'text', text: { body } }
+                      : {
+                          type: 'interactive',
+                          interactive: { list_reply: { id: tapped, title: 'Menu' } },
+                        }),
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  expect(sent.status).toBe(200);
+}
 async function addGuest(page: Page, name: string, phone?: string) {
   await page.goto(send);
   await page.goto(guests);
@@ -291,33 +327,7 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
   expect(text).toContain('messages from Cafe');
 
   // The guest presses Send there, and WhatsApp tells the server.
-  const sent = await fetch('http://127.0.0.1:3000/api/whatsapp/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      object: 'whatsapp_business_account',
-      entry: [
-        {
-          id: '200000001',
-          changes: [
-            {
-              field: 'messages',
-              value: {
-                metadata: { phone_number_id: '100000001' },
-                messages: [
-                  {
-                    ...{ id: `wamid.${crypto.randomUUID()}`, from: `91${NUMBER}`, type: 'text' },
-                    ...{ timestamp: String(Math.floor(Date.now() / 1000)), text: { body: text } },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      ],
-    }),
-  });
-  expect(sent.status).toBe(200);
+  await write(text);
   await page.goto(guests);
   await link(page, /Gets messages$/).click();
   await expect(page.getByText('Gets messages', { exact: true })).toBeVisible();
@@ -343,6 +353,51 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
     ...{ id: crypto.randomUUID(), subtotalPaise: 50_000, what: { code: gift } },
   });
   expect(answer).toMatchObject({ pick: { name: 'Free kulfi', amountPaise: 12_000 } });
+
+  // The guest asks something, and the cashier answers.
+  await page.goto('/#/d/follow-ups/chats');
+  await expect(page.getByText('Nobody has written yet')).toBeVisible();
+  await checked(page, 'no-replies');
+  await write('Do you have a table for six tonight?');
+  await expect(link(page, /table for six.*1 new$/)).toBeVisible();
+  await checked(page, 'replies');
+  await page.goto('/#/');
+  await expect(link(page, /^Replies on WhatsApp.*1 new/)).toBeVisible();
+  await signIn(page, CASHIER);
+  await page.goto('/#/d/follow-ups/chats');
+  await link(page, /table for six/).click();
+  await page.getByLabel('Your answer').fill('Yes, from 8 pm.');
+  await button(page, 'Send').click();
+  await expect(page.getByText('Yes, from 8 pm.')).toBeVisible();
+  await expect(page.getByLabel('Your answer')).toHaveValue('');
+  await checked(page, 'chat');
+
+  // The owner lets the assistant answer. It is silent while the cashier has just answered.
+  await signIn(page, OWNER);
+  await page.goto(setup);
+  await link(page, /^Automatic answers/).click();
+  await page.getByRole('switch', { name: 'Answer guests by itself' }).click();
+  await button(page, 'Add a question').click();
+  await expect(button(page, 'Save answers')).toBeDisabled();
+  await page.getByLabel('Title', { exact: true }).fill('Opening hours');
+  await page.getByLabel('Answer', { exact: true }).fill('Every day from 8 am to 11 pm.');
+  await checked(page, 'assistant');
+  await button(page, 'Save answers').click();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await page.goto('/#/d/follow-ups/chats');
+  await link(page, /table for six/).click();
+  await write('Opening hours?');
+  await expect(page.getByText('Opening hours?')).toBeVisible();
+  await write('', `ask:${tenantId}:menu`);
+  await expect(page.getByText(/^Our menu: http/)).toBeVisible();
+  await expect(page.getByText(/^Answered by itself/)).toHaveCount(1);
+  await checked(page, 'chat-assistant');
+  await write('STOP');
+  await expect(page.getByText(/^The guest wants no more messages/)).toBeVisible();
+  await expect(page.getByLabel('Your answer')).toBeHidden();
+  await checked(page, 'chat-stopped');
+  await page.goto('/#/d/follow-ups/chats');
+  await expect(link(page, /Wants no more messages/)).not.toContainText('new');
 });
 
 test('an offer goes to the guests who agreed, and its code comes off one bill', async ({

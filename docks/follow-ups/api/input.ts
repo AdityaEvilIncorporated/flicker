@@ -1,6 +1,7 @@
 import { displayName, phoneNumber, NAMED, recordId, typed, SAID } from '@flicker/schemas';
 import { z } from 'zod';
 import { AUDIENCES, MESSAGE_KINDS } from '../db/schema';
+import { MOST_TOPICS } from '../rules';
 
 export const id = recordId.toLowerCase();
 
@@ -82,6 +83,19 @@ export const offerInput = z.strictObject({
 export type OfferInput = z.output<typeof offerInput>;
 export type MessageInput = z.output<typeof messageInput>;
 export const doneInput = z.strictObject({ sent: z.boolean() });
+
+/** A name of ours comes before it, and WhatsApp takes 1024 letters. */
+export const answerInput = z.strictObject({ id, words: typed(1000, SAID, true) });
+export type AnswerInput = z.output<typeof answerInput>;
+/** WhatsApp shows 24 letters of a line in a list. */
+const topic = z.strictObject({ id, title: typed(24, NAMED), words: typed(600, SAID, true) });
+export const assistantInput = z
+  .strictObject({ id, active: z.boolean(), topics: z.array(topic).max(MOST_TOPICS) })
+  .refine(
+    ({ topics }) => new Set(topics.map((one) => one.id)).size === topics.length,
+    'The same question twice',
+  );
+export const seenInput = z.strictObject({ replies: z.array(id).min(1).max(100) });
 
 export const guestInput = z.strictObject({ customerId: id });
 export const visitInput = z.strictObject({ id, customerId: id });

@@ -75,6 +75,8 @@ export interface MetaNumber {
 export interface Answer {
   readonly text: string;
   readonly buttons?: readonly { readonly id: string; readonly title: string }[];
+  /** To choose one from. Instead of buttons, and with more room. */
+  readonly list?: readonly { readonly id: string; readonly title: string }[];
 }
 
 /** Our one number at Meta. */
@@ -93,8 +95,8 @@ export interface MetaService {
   addText(key: TextKey): Promise<TextState>;
   /** `about` comes back with each report on it. */
   send(message: AutomaticMessage & { readonly about: string }): Promise<AutomaticAnswer>;
-  /** Only within 24 hours after the guest wrote, and from the number they wrote to. */
-  answer(from: string, phone: string, answer: Answer): Promise<void>;
+  /** Only within 24 hours after the guest wrote, and from the number they wrote to. Gives its id. */
+  answer(from: string, phone: string, answer: Answer): Promise<string>;
 }
 
 const errorBody = z.object({ error: z.object({ code: z.number() }) });
@@ -279,25 +281,37 @@ export function createMeta({
         return { ok: false, problem: err.problem, about: err.about };
       }
     },
-    async answer(from, phone, { text, buttons = [] }) {
-      const answer = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
+    async answer(from, phone, { text, buttons = [], list = [] }) {
+      const answer = z.object({
+        messages: z.array(z.object({ id: z.string().min(1).max(200) })).min(1),
+      });
       const reply = buttons.map(({ id, title }) => ({
         type: 'reply',
         // Meta allows 20 letters on a button.
         reply: { id, title: title.length > 20 ? `${title.slice(0, 19).trim()}…` : title },
       }));
-      await call('POST', `${from}/messages`, answer, {
+      const { messages } = await call('POST', `${from}/messages`, answer, {
         body: {
           ...{ messaging_product: 'whatsapp', recipient_type: 'individual' },
           to: phone.replace(/\D/g, ''),
-          ...(reply.length === 0
-            ? { type: 'text', text: { preview_url: false, body: text } }
-            : {
+          ...(list.length > 0
+            ? {
                 type: 'interactive',
-                interactive: { type: 'button', body: { text }, action: { buttons: reply } },
-              }),
+                interactive: {
+                  ...{ type: 'list', body: { text } },
+                  // Meta allows ten lines of 24 letters.
+                  action: { button: 'Choose', sections: [{ rows: list.slice(0, 10) }] },
+                },
+              }
+            : reply.length === 0
+              ? { type: 'text', text: { preview_url: false, body: text } }
+              : {
+                  type: 'interactive',
+                  interactive: { type: 'button', body: { text }, action: { buttons: reply } },
+                }),
         },
       });
+      return messages[0]?.id ?? '';
     },
   };
 }

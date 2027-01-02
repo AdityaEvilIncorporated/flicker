@@ -20,6 +20,7 @@ import {
 } from '../automatic';
 import { giftName } from '../gift';
 import { FIRST_DAYS, FIRST_HOURS, FIRST_WORDS, wholeMessage } from '../rules';
+import { AssistantPage } from './AssistantForm';
 import { GiftFields, giftForm, readGift, sampleGift } from './Gift';
 import {
   KIND_LIST,
@@ -60,6 +61,8 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
           canChange={canChange}
           onSaved={templates.reload}
         />
+      ) : first === 'answers' ? (
+        <AssistantPage canChange={canChange} />
       ) : first !== '' ? (
         <>
           <PageHeader back={SETUP} title="Message" />
@@ -87,6 +90,16 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
                 </li>
               );
             })}
+            {rules.data && isConnected(rules.data.whatsApp) && (
+              <li>
+                <a href={`${SETUP}/answers`} className={ROW}>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-label-lg">Automatic answers</span>
+                    <span className="text-on-surface-variant">When a guest writes on WhatsApp</span>
+                  </span>
+                </a>
+              </li>
+            )}
           </ul>
           {rules.data ? (
             <RulesForm
@@ -104,6 +117,9 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
     </div>
   );
 }
+
+const isConnected = ({ phone, limit }: Pick<WhatsAppView, 'phone' | 'limit'>) =>
+  phone !== null && limit > 0;
 
 function whenText(kind: Kind, template: Template | undefined): string {
   if (kind === 'birthday') return 'On the day';
@@ -298,7 +314,7 @@ function RulesForm({
     to: String(rules.toMinute),
     review: rules.reviewUrl ?? '',
   });
-  const connected = phone !== null && limit > 0;
+  const connected = isConnected({ phone, limit });
   const automatic = form.way === 'automatic';
   const waiting = templates
     .filter((m) => m.active && texts[textFor(m.kind, m.gift !== null)] !== 'approved')

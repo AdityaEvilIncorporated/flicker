@@ -1,3 +1,4 @@
+export { default as ChatsScreen } from './ChatsScreen';
 export { default as FeedbackScreen } from './FeedbackScreen';
 export { default as GuestsScreen } from './GuestsScreen';
 export { default as OffersScreen } from './OffersScreen';

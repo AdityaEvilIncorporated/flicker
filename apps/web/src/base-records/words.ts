@@ -143,6 +143,7 @@ const ACTIONS: Record<string, string> = {
   'catering.money_returned': 'Catering money given back',
   'catering.money_taken': 'Catering payment noted',
   'catering.quote_sent': 'Catering quote sent',
+  'follow_ups.assistant_changed': 'Automatic answers changed',
   'follow_ups.birthday_changed': 'Guest’s birthday changed',
   'follow_ups.message_changed': 'Message to guests changed',
   'follow_ups.message_sent': 'Message sent to a guest',

@@ -107,7 +107,7 @@ Checked in January 2027, for India, without GST. Meta changes its prices.
 | A thank-you, birthday, "we miss you" or offer | Rs 0.86 each, when it is delivered |
 | An answer within 24 hours after the guest wrote, a chatbot's too | The first 1,000 a month free for the number, then Rs 0.115 |
 
-The limit of a restaurant counts every message and the first answer to each guest, so 300 a month costs at most about Rs 260.
+The limit of a restaurant counts every message, the first answer to each guest and what staff answer, so 300 a month costs at most about Rs 260.
 
 Pages: [pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing),
 [opt-in](https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in),

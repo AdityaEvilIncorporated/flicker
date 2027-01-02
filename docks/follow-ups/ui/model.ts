@@ -1,4 +1,6 @@
 import type { WhatsAppView } from '../api/index';
+import type { Assistant } from '../api/assistant';
+import type { Chat, ChatView, Line } from '../api/chats';
 import type { OfferPlan, ShownOffer } from '../api/offers';
 import type { Result } from '../api/results';
 import type { GuestView, Rules } from '../api/store';
@@ -6,9 +8,13 @@ import type { Audience, Kind, MessageKind, MessageState } from '../db/schema';
 import type { GiftTerms } from '../gift';
 
 export type {
+  Assistant,
   Audience,
+  Chat,
+  ChatView,
   GuestView,
   Kind,
+  Line,
   MessageKind,
   MessageState,
   OfferPlan,
@@ -22,6 +28,7 @@ export const PATH = '/api/docks/follow-ups';
 export const SEND = '#/d/follow-ups/send';
 export const GUESTS = '#/d/follow-ups/guests';
 export const OFFERS = '#/d/follow-ups/offers';
+export const CHATS = '#/d/follow-ups/chats';
 export const SETUP = '#/d/follow-ups/setup';
 
 /** In the order in which they are set up. */
@@ -64,6 +71,11 @@ const DAY = new Intl.DateTimeFormat('en-IN', {
   ...{ day: 'numeric', month: 'short', year: 'numeric' },
   timeZone: 'Asia/Kolkata',
 });
+const MOMENT = new Intl.DateTimeFormat('en-IN', {
+  ...{ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' },
+  timeZone: 'Asia/Kolkata',
+});
+export const momentOf = (at: string): string => MOMENT.format(new Date(at));
 export const dayOf = (at: string): string => DAY.format(new Date(at));
 
 /** `9 am`, `9:30 pm`. */

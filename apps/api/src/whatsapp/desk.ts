@@ -2,18 +2,23 @@ import { createHmac } from 'node:crypto';
 import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import {
   asksToStop,
+  assist,
+  doneOf,
   findOwnMessage,
   noteReply,
+  noteSaid,
   noteReport,
   noteStop,
   openChat,
   sendDue,
   startCodeIn,
   TEXT_KEYS,
+  type Answered,
+  type AnswerGuest,
   type Outbox,
   type WhatsAppFor,
 } from '@flicker/dock-follow-ups';
-import { rewardsCalls } from '@flicker/schemas';
+import { menuCalls, rewardsCalls } from '@flicker/schemas';
 import { AppError, type SafeLogger } from '@flicker/station';
 import type { CallDock } from '@flicker/station/events';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
@@ -39,6 +44,8 @@ export const monthOf = (at: Date) =>
 export interface WhatsAppDesk {
   readonly meta: MetaService;
   readonly view: WhatsAppFor;
+  /** What staff of one restaurant wrote to a guest. */
+  readonly answer: AnswerGuest;
   /** What Meta told us. Safe to do again, and throws when something could not be kept. */
   heard(news: Heard): Promise<void>;
   /** Asks Meta how our number is, when it is time, and sets up what is missing there. */
@@ -235,6 +242,35 @@ export function createWhatsAppDesk({
     };
   };
 
+  const answerFrom = async (
+    numberId: string,
+    tenantId: string,
+    phone: string,
+    { words, list = [] }: { words: string; list?: Answer['list'] },
+  ): Promise<Answered> => {
+    const no = (problem: string, mayHaveGone = false) =>
+      ({ ok: false, problem, mayHaveGone }) as const;
+    const tenant = await nameOf(tenantId);
+    if (tenant?.status !== 'active' || tenant.limit === 0) return no('off');
+    const month = monthOf(now());
+    if (!(await reserve(tenantId, month))) return no('limit');
+    try {
+      // Others write from the same number, so each answer says whose it is.
+      const text = `*${tenant.name.replaceAll('*', '')}*\n${words}`;
+      const id = await meta.answer(numberId, phone, { text, list });
+      await wrote(tenantId, phone);
+      return { ok: true, id };
+    } catch (err) {
+      if (!(err instanceof MetaError)) throw err;
+      if (err.about === 'unknown') return no(err.problem, true);
+      await giveBack(tenantId, month);
+      return no(err.problem);
+    }
+  };
+
+  const answer: AnswerGuest = (tenantId, phone, words) =>
+    answerFrom(meta.numberId, tenantId, phone, { words });
+
   // Chats
 
   /** The newest first. */
@@ -333,6 +369,32 @@ export function createWhatsAppDesk({
     return undefined;
   }
 
+  /** What the restaurant lets us answer by ourselves. The message is kept already, so staff see it too. */
+  async function reply(tenantId: string, message: Incoming, tapped?: string): Promise<void> {
+    const tenant = await nameOf(tenantId);
+    if (tenant?.status !== 'active' || tenant.limit === 0) return;
+    const callsIn = await dockOf(tenantId);
+    if (callsIn === undefined) return;
+    const session = { tenantId };
+    const said = await assist(
+      dataDb,
+      session,
+      { ...message, tapped },
+      {
+        ...{ links, now: now() },
+        hasMenu: async (tx) =>
+          (await callsIn(tx)('menu', menuCalls).readMenu({ channel: 'dine_in' })).ok,
+      },
+    );
+    if (said === undefined) return;
+    const list = said.choices.map(({ key, title }) => ({ id: `ask:${tenantId}:${key}`, title }));
+    // Outside any transaction (L-067).
+    const done = await answerFrom(message.numberId, tenantId, message.phone, {
+      ...{ words: said.words, list },
+    });
+    await noteSaid(dataDb, session, said.id, doneOf(done));
+  }
+
   async function take(message: Incoming): Promise<void> {
     const { phone, body, button } = message;
     const code = message.kind === 'text' ? startCodeIn(body ?? '') : undefined;
@@ -340,6 +402,17 @@ export function createWhatsAppDesk({
     const chats = await chatsOf(phone);
     if (chats.length === 0) return say(message, { text: WORDS.nobody });
     const tapped = readButton(button);
+
+    const [, asked = '', topic] = /^ask:([^:]+):([a-z0-9-]{1,40})$/.exec(button ?? '') ?? [];
+    if (topic !== undefined) {
+      if (!chats.some((c) => c.tenantId === asked)) return;
+      // What they write next is for this one too.
+      await open(asked, phone, message.at);
+      const kept = await noteReply(dataDb, { tenantId: asked }, message, now());
+      if (kept === 'gone') await forget(asked, phone);
+      else if (kept === 'kept') await reply(asked, message, topic);
+      return;
+    }
 
     if (tapped?.what === 'stop') {
       const tenantId = await ownerOf(phone, chats, { messageId: tapped.id });
@@ -386,13 +459,13 @@ export function createWhatsAppDesk({
       }
       return say(message, { text: WORDS.which, buttons });
     }
-    if ((await noteReply(dataDb, { tenantId }, message, now())) === 'gone') {
-      await forget(tenantId, phone);
-    }
+    const kept = await noteReply(dataDb, { tenantId }, message, now());
+    if (kept === 'gone') await forget(tenantId, phone);
+    else if (kept === 'kept') await reply(tenantId, message);
   }
 
   return {
-    ...{ meta, view, check },
+    ...{ meta, view, check, answer },
 
     async heard({ reports, replies, stops, changed }) {
       let trouble: unknown;
