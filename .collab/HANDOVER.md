@@ -12,7 +12,7 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.7.1` (`1705eb15`), on the server and the four sites since 2 January, 11:26 IST. `main` is at the same commit. It replaced `v1.7.0` (`cd60107b`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.7.2` (`9fd91bac`), on the server and the four sites since 2 January, 12:46 IST. `main` is at the same commit. It replaced `v1.7.1` (`1705eb15`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
 - A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` to `v1.7.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
@@ -102,11 +102,11 @@ Its two database steps, 1703 and 1704, are both for restaurant data and only add
 - **A bank can take the payment that confirms a card and still refuse the card for autopay.** The owner's page now says so, and the restaurant's Billing in the admin shows the bank's reason. Before, the page said that autopay was approved. What is charged, and when, did not change.
 - No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.0`.
 
-`v1.7.2`, not live yet: pull requests 208 and 209.
+`v1.7.2`, live: pull requests 208 and 209.
 
 - **A till rings on every page** for a guest's order, call or UPI payment (T-143). Before, it rang only on Home, on the pages for these, and when it was locked.
 - When a message of the payment service is refused, the log has `pay.message_refused` with `missing`, `malformed` or `wrong`. `wrong` most likely means that the saved secret is not the one the service uses.
-- No database step, and `infra/` is unchanged.
+- No database step, and `infra/` is unchanged. Nobody has tried going back to `v1.7.1`, or the new ring on the live site.
 
 ## 4. Open work, in this order
 
