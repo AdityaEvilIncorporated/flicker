@@ -1,6 +1,7 @@
 import { displayName, NAMED, phoneNumber, typed } from '@flicker/schemas';
 import { z } from 'zod';
 import { REASONS, THEMES } from '../db/schema';
+import { holdsNumber } from '../names';
 import { cardCode, id, MAX_PAISE } from '../offline-bodies';
 
 const words = typed(120, NAMED);
@@ -35,7 +36,9 @@ const birthday = z
   .refine((day) => z.iso.date().safeParse(`2000-${day}`).success, 'Not a day of the year');
 
 /** From a guest's own phone. A number is refused, not ignored: see `registerPunchCardDinerRoutes`. */
-export const startInput = z.strictObject({ name: displayName });
+export const startInput = z.strictObject({
+  name: displayName.refine((name) => !holdsNumber(name), 'A phone number is not a name'),
+});
 
 /** `id` is the new card's, and the customer's if they are new. */
 export const cardInput = z

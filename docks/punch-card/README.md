@@ -96,7 +96,7 @@ For guests, without a sign-in:
 |---|---|
 | `GET /api/public/:code/docks/punch-card/here` | What a full card earns, or `offer: null`, and the restaurant's mark: the same for all its codes, by which a phone finds its card |
 | `GET /api/public/:code/docks/punch-card/cards/:card` | One card, without anything about whose it is |
-| `POST /api/visits/:visitId/docks/punch-card/cards` | `{ name }` starts an empty card, one for each visit. A number is refused: anyone can type somebody else's, and must neither see nor join their card. Staff can add it later |
+| `POST /api/visits/:visitId/docks/punch-card/cards` | `{ name }` starts an empty card, one for each visit. A number is refused, also inside the name, which staff read who may not see numbers: anyone can type somebody else's, and must neither see nor join their card. Staff can add it later |
 
 ## Without internet
 
