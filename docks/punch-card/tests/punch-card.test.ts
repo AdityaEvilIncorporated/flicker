@@ -1191,14 +1191,19 @@ describe('a guest on their own phone at a table', () => {
       { name: 'Ravi', customerId: await shop.customerOf(theirs) },
       { name: 'Ravi', id: theirs },
       { name: '  ' },
+      // Nor as the name, which staff read who may not see numbers.
+      { name: '9000012345' },
+      { name: 'Ravi +91 90000-12345' },
+      { name: '९००००१२३४५' },
       {},
     ]) {
       expect((await phone.start(body)).status, JSON.stringify(body)).toBe(400);
     }
     expect(await shop.rows('cards')).toHaveLength(before);
-    // A number typed as the name is only a name: a new card, with nothing on it.
+    // A digit or two in a name is fine, and somebody else's name gives an empty card of one's own.
     await shop.owner.stamp(theirs);
-    const { body } = await phone.start({ name: '9000012345' });
+    const { status, body } = await phone.start({ name: 'Ravi 22' });
+    expect(status).toBe(200);
     const page = (await (await shop.open(place, body.card)).json()) as { card: { stamps: number } };
     expect(page.card.stamps).toBe(0);
     expect(await shop.rows('cards')).toHaveLength(before + 1);

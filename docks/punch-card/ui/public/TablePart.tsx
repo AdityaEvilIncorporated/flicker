@@ -2,6 +2,7 @@ import { callServer, ServerError, useServer, type PartProps } from '@flicker/doc
 import { Button, cx, Field, Sheet } from '@flicker/ui';
 import { Gift } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { holdsNumber } from '../../names';
 import { INK, type Theme } from '../look';
 import type { Answer } from './CardScreen';
 import { cardAt, forgetCard, keepCard, leaveFor, pathOf, type Kept } from './mine';
@@ -121,6 +122,10 @@ function Start({
   const start = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (holdsNumber(name)) {
+      setProblem('Type your name, not a number.');
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     try {
@@ -171,7 +176,10 @@ function Start({
               autoComplete="given-name"
               maxLength={60}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setProblem(undefined);
+              }}
               {...(problem === undefined ? {} : { error: problem })}
             />
             <Button type="submit" block busy={busy} disabled={name.trim() === ''}>
