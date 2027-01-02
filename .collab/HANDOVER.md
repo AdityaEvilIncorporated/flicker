@@ -80,9 +80,17 @@ Its two database steps, 0103 in the control database and 1413 for restaurant dat
 
 Its two database steps, 0104 in the control database and 1701 for restaurant data, were tried on a restored backup first. Both only add or allow more, so going back to `v1.4.0` should be safe; nobody has tried it. `infra/server/flicker.sh` knows the new settings. `server.sh setup` was not run for the release, and has to run once before the WhatsApp values are sent.
 
+`v1.6.0`, not live yet: pull requests 201 and 202.
+
+- **A message can bring a gift** (PR 202): percent off, rupees off or a free dish, with a code that works once and only for its guest. A manager can also send an offer to everybody who agreed, to regulars, or to guests who stayed away. The screen shows the number of messages and the cost first. It works by hand too, without the shared WhatsApp number.
+- It needs Rewards. While Rewards is off, a message goes without its gift, and offers wait.
+- **A guest's own punch card** takes no phone number as a name (PR 201).
+
+Its two database steps, 1602 and 1702, are both for restaurant data and only add or allow more. Nobody has tried going back to `v1.5.0`: it should be safe for the records, but the codes that guests have would not work there. `infra/` is unchanged.
+
 ## 4. Open work, in this order
 
-1. The next release, with the gifts that go with WhatsApp messages. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. Release `v1.6.0`. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.

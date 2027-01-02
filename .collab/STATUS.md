@@ -1,11 +1,11 @@
 # Status
 
-Updated 2 January 2027, 08:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 09:05 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
 **Live:** `v1.5.0` (`ea5c63b7`), on the server and the four sites since 2 January, 08:41 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on. The owner switched "Take real money" on at about 03:50 IST, before the real try. Real restaurants may be approved (D-049).
-**`dev`, not live:** nothing but notes.
+**`dev`, not live:** `v1.6.0` in the making: gifts and offers with the messages to guests (PR 202), and a phone number is refused as the name on a guest's own punch card (PR 201).
 **Open pull requests:** none.
-**Being built:** gifts with the WhatsApp messages.
+**Being built:** a page for the answers of guests on WhatsApp.
 **Broken:** nothing that is known. The browser test `outlets.spec.ts:146` failed once, when the order screen did not open in time on a till, and passed 19 times since. Why is not known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -26,7 +26,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 | D07 Printing | 95% | A try on a real printer |
 | D15 Punch card | 100% | |
 | D16 Rewards | 95% | Prepaid credit is built, and only the test restaurant can sell it until a CA or lawyer has looked |
-| D17 Follow-ups | 90% | Sending by itself is built and never tried with the real Meta. It needs the owner's account there (`docs/WHATSAPP.md`). Until then staff send by hand |
+| D17 Follow-ups | 90% | A page for the guests' answers, and how many gifts were used. Sending by itself is built and never tried with the real Meta. It needs the owner's account there (`docs/WHATSAPP.md`). Until then staff send by hand |
 | D18 Games | 95% | A CA or lawyer, before it opens to real restaurants (D-040) |
 | D04 Payments by guests | 90% | A gateway that confirms UPI by itself |
 | D09 Shifts and cash | 100% | |
