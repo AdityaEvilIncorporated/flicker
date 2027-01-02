@@ -314,7 +314,11 @@ test('a guest starts a card on the menu at the table, and finds it there again',
   await phone.goto(menu);
   await button(phone, /^Start your punch card/).click();
   await expect(button(phone, 'Start my card')).toBeDisabled();
+  await phone.getByLabel('Your first name').fill('90000 12345');
+  await button(phone, 'Start my card').click();
+  await expect(phone.getByRole('alert')).toHaveText('Type your name, not a number.');
   await phone.getByLabel('Your first name').fill('Asha');
+  await expect(phone.getByRole('alert')).toHaveCount(0);
   await checked(phone, 'start');
   await button(phone, 'Start my card').click();
   await expect(phone.getByText('0 of 2 stamps')).toBeVisible();

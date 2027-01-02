@@ -33,7 +33,20 @@ the limit, the hours and the day are checked again, under a lock, when a message
 2. The screen shows the text and opens WhatsApp with it. Staff press Send there
 3. They say whether it went (`POST /messages/:id/done`). "Not sent" gives the message back. What is decided stays
 
-The row holds no text, name or number. Every message ends with a line we add, with the link to the guest's page.
+The row holds no name or number, and no text but what a gift promised. Every message ends with a line we add, with the link to the guest's page.
+
+## Gifts, and offers to many
+
+With Rewards on, a message can bring a gift: percent off, rupees off or a free dish, for 1 to 90 days (`gift.ts`).
+Rewards makes a code for that one guest in the transaction that begins the message, and takes it off one bill. A free
+dish is its price off the bill: staff add the dish themselves. **A message that did not go ends its code**, so nobody can
+open messages to collect codes. While Rewards is off a message goes without its gift.
+
+A manager can also send an **offer** to everybody who agreed, to regulars (3 days or more here in 90) or to those not here
+for 45 days. The screen shows the number of messages and the cost first, and the server refuses to go above that number.
+Who gets it is settled then (`dk_follow_ups_offer_guests`). From there it is one more kind of message that is due, after
+the others, for 7 days: consent, hours and the limits for a guest are checked again for each one. By itself it goes only to
+guests who opened the chat, and not beyond what is left of the month's limit. It can be stopped, but what went stays valid.
 
 ## The guest's page
 
@@ -69,9 +82,17 @@ restaurant a monthly limit, and a manager switches "Send by itself" on.
 What guests write is in `dk_follow_ups_replies`, one row for each message, emptied after 180 days and when the guest is
 deleted. All outlets share it, as they share guests.
 
-**Next**: a page that shows these replies and lets staff answer within 24 hours (`MetaService.answer`). Then a chatbot:
-its place is the end of `take` in `desk.ts`, where the restaurant is known and the reply is kept. It may read only what
-that restaurant's public pages show, and must always offer a person.
+**Staff read and answer them** under "Replies on WhatsApp" (`api/chats.ts`, `dk_follow_ups_answers`). An answer goes
+only within 24 hours after the guest wrote, while the yes from the guest's own phone stands, so never after a stop and
+never to a newer number. At most 20 until the guest writes again. Each counts one against the month's limit, has the
+restaurant's name on it, and is saved before it leaves, so the same one is never sent twice. Staff never see the number.
+
+**The assistant answers by itself** what guests often ask, if a manager switched it on (`api/assistant.ts`). No model and
+no guessing: it knows the public menu's address, the guest's own page and up to seven questions that the restaurant
+typed. A short text that holds all words of one title gets that answer. Anything else gets the list to choose from, once
+in 12 hours, and always with "Ask a person". After that, or after an answer of the staff, it is silent for 12 hours and
+answers only what is tapped. Never more than 8 an hour. Its answers are in the chat and count against the month's limit.
+Every typed message stays new for the staff.
 
 ## Routes, under `/api/docks/follow-ups`
 
@@ -80,6 +101,9 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 
 | Route | |
 |---|---|
+| `GET /assistant`, `POST /assistant` | The automatic answers |
+| `GET /chats`, `GET /chats/:customerId` | Who wrote, and one chat, with until when an answer may go |
+| `POST /chats/:customerId/seen`, `…/answers` | Somebody read these replies; an answer of the staff |
 | `GET /queue` | Who is due, and what was opened and not decided |
 | `POST /messages`, `/messages/skip`, `/messages/:id/done` | Begin, leave out, decide |
 | `GET /guests`, `POST /guests`, `/guests/find`, `GET /guests/:id` | |
@@ -88,12 +112,13 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 | `GET /stopped`, `POST /upload` | At most 100 rows at a time, safe to send again |
 | `GET /rules`, `/templates`, and `POST` | Each change is a new row |
 | `GET /chat`, `/chat/open` under `/api/public/<place>` | Whether the button shows, and the way to WhatsApp |
+| `GET /offers`, `POST /offers`, `/offers/:id/stop` | The plan with numbers and cost, the last 20, a new one |
 | `GET /feedback`, `POST /feedback/:id/seen`, `GET /results` | |
 
 ## Not here yet
 
 - Sales from guests who came back. Results count visits, not money
-- Gifts with a message, and an offer to many guests
+- How many gifts were used. Rewards knows it, and no screen shows it
 - Messages in several languages. A restaurant can write its own words in any of them
 - A new address for one guest's page, if somebody else got hold of it
 

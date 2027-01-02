@@ -15,11 +15,27 @@ export default defineDockUi({
       load: () => import('./SendScreen'),
     },
     {
+      path: 'chats',
+      title: 'Replies on WhatsApp',
+      now: () => import('./chats-now'),
+      group: 'guests',
+      roles: COUNTER,
+      load: () => import('./ChatsScreen'),
+    },
+    {
       path: 'guests',
       title: 'Who gets messages',
       group: 'guests',
       roles: COUNTER,
       load: () => import('./GuestsScreen'),
+    },
+    {
+      path: 'offers',
+      allOutlets: true,
+      title: 'Offers by message',
+      group: 'guests',
+      roles: MANAGERS,
+      load: () => import('./OffersScreen'),
     },
     {
       path: 'feedback',

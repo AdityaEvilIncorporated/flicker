@@ -12,10 +12,10 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is at the same commit. It replaced `v1.3.2` (`2b1fcae6`), whose full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.7.0` (`cd60107b`), on the server and the four sites since 2 January, 09:43 IST. `main` is at the same commit. It replaced `v1.6.0` (`6295ced9`). With `v1.3.2` (`2b1fcae6`) a full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on every release up to `v1.3.2`.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script ended well on `v1.4.0` to `v1.7.0` too, and was not run on `v1.3.2`. It only fills in data and leaves out what is there already, without a word: the guest who looked at their bill, new in `v1.4.0`, is still missing on the live site.
 
 ## 3. The releases
 
@@ -71,18 +71,35 @@ For the release itself: no database step, `infra/server` is unchanged, so no `se
 
 Its two database steps, 0103 in the control database and 1413 for restaurant data, were tried on a restored backup first. By its author going back to `v1.3.2` is safe; nobody has tried it. `infra/` is unchanged, so there was no `server.sh setup`; part A of `docs/REAL-PAYMENTS.md` has one of its own.
 
-`v1.5.0`, not live yet: pull requests 191 and 194 to 199.
+`v1.5.0`, live: pull requests 191 and 194 to 199.
 
 - **A punch card that is a pleasure** (PR 191). Stamps land one after the other, and a filled card turns over to its reward. A tap ends it, and nothing moves for who asks their phone for less motion.
 - **Guests start and find their card at the table.** The menu, QR ordering and the page of an order show the guest's own card, or a way to start one with a first name only. A phone number is refused there on purpose: anyone can type somebody else's. Two cards of one guest can't be joined yet.
 - **Follow-ups go out by themselves on WhatsApp** (PR 196), from one number of ours for all restaurants. A guest starts the chat from the menu, an order or their punch card, and that is their yes. Any stop, or another phone number, ends it until the guest starts again. It does nothing until the server has the six values of `docs/WHATSAPP.md` and a superadmin gives the restaurant a monthly limit, which is 0 for all. It was never tried with the real Meta.
 - `server.sh settings` says at the end whether the payment keys and the WhatsApp values went along.
 
-For the release itself: two new database steps, 0104 in the control database and 1701 for restaurant data. Both only add or allow more, so `v1.4.0` should run with them and going back to it should be safe; nobody has tried either. `infra/server/flicker.sh` knows the new settings. The release does not need it, but `server.sh setup` has to run once before the WhatsApp values are sent. The server goes first, the four sites straight after.
+Its two database steps, 0104 in the control database and 1701 for restaurant data, were tried on a restored backup first. Both only add or allow more, so going back to `v1.4.0` should be safe; nobody has tried it. `infra/server/flicker.sh` knows the new settings. `server.sh setup` was not run for the release, and has to run once before the WhatsApp values are sent.
+
+`v1.6.0`, live: pull requests 201 and 202.
+
+- **A message can bring a gift** (PR 202): percent off, rupees off or a free dish, with a code that works once and only for its guest. A manager can also send an offer to everybody who agreed, to regulars, or to guests who stayed away. The screen shows the number of messages and the cost first. It works by hand too, without the shared WhatsApp number.
+- It needs Rewards. While Rewards is off, a message goes without its gift, and offers wait.
+- **A guest's own punch card** takes no phone number as a name (PR 201).
+
+Its two database steps, 1602 and 1702, are both for restaurant data and only add or allow more. They were tried on a restored backup first. Nobody has tried going back to `v1.5.0`: it should be safe for the records, but the codes that guests have would not work there. `infra/` is unchanged.
+
+`v1.7.0`, live: pull request 204.
+
+- **Staff read and answer what guests write on WhatsApp**, under "Replies on WhatsApp". An answer goes only within 24 hours after the guest wrote, and never after a stop.
+- **Automatic answers**, off until a manager switches them on. No AI model: the link to the menu, the guest's own page, up to seven questions that the restaurant typed, and always "Ask a person".
+- Both need the shared number at Meta, so until that is set up nothing changes for anybody.
+- Left for later: a question that a guest tapped is marked as read before the answer has left, and an answer that was on its way when the server stopped says so for good.
+
+Its two database steps, 1703 and 1704, are both for restaurant data and only add. They were tried on a restored backup first. Nobody has tried going back to `v1.6.0`. `infra/` is unchanged. Cloudflare refused one upload of this release, and the same one went through a moment later. The next release tries again by itself (PR 205).
 
 ## 4. Open work, in this order
 
-1. `v1.5.0`, described at the end of part 3. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. The next release, when there is something for it. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.

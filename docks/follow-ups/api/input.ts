@@ -1,6 +1,7 @@
-import { displayName, phoneNumber, recordId, typed, SAID } from '@flicker/schemas';
+import { displayName, phoneNumber, NAMED, recordId, typed, SAID } from '@flicker/schemas';
 import { z } from 'zod';
-import { KINDS } from '../db/schema';
+import { AUDIENCES, MESSAGE_KINDS } from '../db/schema';
+import { MOST_TOPICS } from '../rules';
 
 export const id = recordId.toLowerCase();
 
@@ -38,8 +39,22 @@ export const rulesInput = z
   .refine((r) => r.fromMinute < r.toMinute, 'The end is after the beginning');
 export type RulesInput = z.output<typeof rulesInput>;
 
+/** At most a crore of rupees, and no paise: a promise is a round sum. */
+const rupees = z.int().min(100).max(1_000_000_000).multipleOf(100);
+const giftTerms = { minSpendPaise: rupees.nullable(), days: z.int().min(1).max(90) };
+export const gift = z.discriminatedUnion('what', [
+  z.strictObject({
+    what: z.literal('percent'),
+    percent: z.int().min(1).max(100),
+    mostPaise: rupees.nullable(),
+    ...giftTerms,
+  }),
+  z.strictObject({ what: z.literal('amount'), paise: rupees, ...giftTerms }),
+  z.strictObject({ what: z.literal('dish'), dish: typed(50, NAMED), paise: rupees, ...giftTerms }),
+]);
+
 const words = typed(600, SAID, true);
-const template = { id, active: z.boolean(), words };
+const template = { id, active: z.boolean(), words, gift: gift.nullable().default(null) };
 export const templateInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('thank_you'),
@@ -54,12 +69,33 @@ export type TemplateInput = z.output<typeof templateInput>;
 /** One message of the list, as the list gave it. */
 const due = {
   guestId: id,
-  kind: z.enum(KINDS),
-  about: z.string().regex(/^\d{4}(-\d\d-\d\d)?$/),
+  kind: z.enum(MESSAGE_KINDS),
+  about: z.union([z.string().regex(/^\d{4}(-\d\d-\d\d)?$/), id]),
 };
 export const messageInput = z.strictObject({ id, ...due });
+export const offerInput = z.strictObject({
+  id,
+  audience: z.enum(AUDIENCES),
+  gift,
+  /** How many the screen said. It goes to no more than that. */
+  guests: z.int().min(1).max(1_000_000),
+});
+export type OfferInput = z.output<typeof offerInput>;
 export type MessageInput = z.output<typeof messageInput>;
 export const doneInput = z.strictObject({ sent: z.boolean() });
+
+/** A name of ours comes before it, and WhatsApp takes 1024 letters. */
+export const answerInput = z.strictObject({ id, words: typed(1000, SAID, true) });
+export type AnswerInput = z.output<typeof answerInput>;
+/** WhatsApp shows 24 letters of a line in a list. */
+const topic = z.strictObject({ id, title: typed(24, NAMED), words: typed(600, SAID, true) });
+export const assistantInput = z
+  .strictObject({ id, active: z.boolean(), topics: z.array(topic).max(MOST_TOPICS) })
+  .refine(
+    ({ topics }) => new Set(topics.map((one) => one.id)).size === topics.length,
+    'The same question twice',
+  );
+export const seenInput = z.strictObject({ replies: z.array(id).min(1).max(100) });
 
 export const guestInput = z.strictObject({ customerId: id });
 export const visitInput = z.strictObject({ id, customerId: id });

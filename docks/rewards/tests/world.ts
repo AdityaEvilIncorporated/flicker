@@ -266,9 +266,29 @@ export function rewardsWorld() {
       return billId;
     };
 
-    const ask = linked.from('caller', {
+    const source = {
       ...{ session: { tenantId }, db },
       states: { caller: 'on', rewards: 'on', billing: 'on', payments: 'on', orders: 'on' },
+    } as const;
+    /** What Follow-ups asks by itself, with the message that tells the guest. */
+    const asServer = linked.from('caller', { ...source, caller: { kind: 'event' } })(
+      ...(['rewards', rewardsCalls] as const),
+    );
+    const endGift = (code: string) => asServer.endGift({ changeId: randomUUID(), code });
+    const give = (customerId: string, changes: object = {}) =>
+      asServer.giveGift({
+        ...{ changeId: randomUUID(), customerId, name: '20% off', lastDay: '2027-01-11' },
+        ...{ discount: { type: 'percent', value: 20 }, mostPaise: null, minSpendPaise: null },
+        ...changes,
+      });
+    /** The code of a new gift. */
+    const giveCode = async (customerId: string, changes: object = {}): Promise<string> => {
+      const answer = await give(customerId, changes);
+      if (!answer.ok) throw new Error(answer.refusal.reason);
+      return answer.value.code;
+    };
+    const ask = linked.from('caller', {
+      ...source,
       caller: {
         kind: 'staff',
         principal: {
@@ -310,7 +330,7 @@ export function rewardsWorld() {
     return {
       ...place,
       ...{ owner, turn, setRules, offer, till, newGuest, deleteGuest, approve, tell },
-      ...{ bill, changeBill, correct, putOn, billWith, rows, link, open },
+      ...{ bill, changeBill, correct, putOn, billWith, give, giveCode, endGift, rows, link, open },
     };
   }
 

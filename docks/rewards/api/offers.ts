@@ -4,6 +4,7 @@ import { AppError } from '@flicker/station';
 import { and, eq, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { earnedByVisits, isInHours, mostPoints, offOf } from '../rules';
+import { checkGift, findGift, giftsFor } from './gifts';
 import type { OfferInput, PickInput } from './input';
 import {
   countVisits,
@@ -11,6 +12,7 @@ import {
   groupIdOf,
   joinAndLock,
   lock,
+  lockMember,
   newestRules,
   openLots,
   openUses,
@@ -127,6 +129,7 @@ export async function setOffer(
   if (there === undefined) {
     if (all.length >= MOST_OFFERS) refuse('too_many_offers');
     if (code !== null && all.some((one) => one.code === code)) refuse('code_taken');
+    if (code !== null && (await findGift(act, { code })) !== undefined) refuse('code_taken');
     await tx.insert(o).values({ tenantId, id: offerId, kind, code, staffId });
   } else if (there.kind !== kind || there.code !== code) {
     refuse('offer_kind');
@@ -249,6 +252,7 @@ export async function choicesFor(act: Act, bill: Bill) {
   const has = Math.max(await pointsFree(act, bill), 0);
   const most = rules === undefined ? 0 : mostPoints(rules, bill.subtotalPaise, has);
   return {
+    gifts: bill.member === null ? [] : await giftsFor(act, bill.member, bill),
     offers,
     points:
       rules === undefined || bill.member === null
@@ -301,7 +305,15 @@ export async function makePick(
     }
     return { pick: earlier, repeat: true };
   }
-  const member = customerId === null ? null : await joinAndLock(act, customerId);
+  const gift = 'points' in what || 'offerId' in what ? undefined : await findGift(act, what);
+  if ('giftId' in what && gift === undefined) throw new AppError('NOT_FOUND');
+  // A code says whose it is, so staff need not look for the guest.
+  const member =
+    customerId !== null
+      ? await joinAndLock(act, customerId)
+      : gift === undefined
+        ? null
+        : ((await lockMember(act, { memberId: gift.memberId })) ?? null);
   const bill: Bill = { at, subtotalPaise, member, ...about };
   const values = {
     tenantId,
@@ -312,6 +324,22 @@ export async function makePick(
     pickedAt: at,
   };
   const by = { staffId, deviceId };
+
+  if (gift !== undefined) {
+    if (member === null) refuse('code_unknown');
+    if (member.id !== gift.memberId) refuse('gift_of_other');
+    await checkGift(act, gift, bill);
+    const off = offOf(gift, subtotalPaise);
+    const [pick] = await tx
+      .insert(t.picks)
+      .values({
+        ...{ ...values, ...by, giftId: gift.id, name: gift.name },
+        ...{ discountKind: off.type, discountValue: off.value, amountPaise: off.amountPaise },
+      })
+      .returning();
+    if (pick === undefined) throw new Error('The new pick is not there');
+    return { pick, repeat: false };
+  }
 
   if ('points' in what) {
     const rules = await newestRules(act);
@@ -339,7 +367,9 @@ export async function makePick(
 
   const offer = (await listOffers(act)).find((o) =>
     // A coupon only by its code: its id is no secret.
-    'code' in what ? o.code === what.code : o.kind !== 'coupon' && o.terms.offerId === what.offerId,
+    'code' in what
+      ? o.code === what.code
+      : 'offerId' in what && o.kind !== 'coupon' && o.terms.offerId === what.offerId,
   );
   if (offer === undefined) {
     if ('code' in what) refuse('code_unknown');
@@ -393,6 +423,13 @@ export async function takePick(
     refuse('offer_changed');
   }
   if (!isSameList(pick.orderIds, listOf(orderIds))) refuse('offer_changed');
+  if (pick.giftId !== null) {
+    await lock(act, `gift:${pick.giftId}`);
+    const gift = await findGift(act, { giftId: pick.giftId });
+    if (gift === undefined) refuse('offer_changed');
+    await checkGift(act, gift, { at, subtotalPaise, groupId });
+    return pick;
+  }
   // Points are counted by whoever takes them off.
   if (pick.offerId === null) return pick;
   await lock(act, `offer:${pick.offerId}`);

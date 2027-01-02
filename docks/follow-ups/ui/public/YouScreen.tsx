@@ -1,6 +1,7 @@
 import { callServer, ServerError, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading, Select, TextArea } from '@flicker/ui';
 import { useEffect, useState } from 'react';
+import { dayText, type SentGift } from '../../gift';
 import { RATINGS } from '../look';
 import { DAYS, isDay, MONTHS } from '../model';
 
@@ -11,6 +12,7 @@ interface Answer {
   readonly mayAddBirthday: boolean;
   readonly answeredToday: boolean;
   readonly reviewUrl: string | null;
+  readonly gifts: readonly SentGift[];
 }
 
 /** `you/<restaurant's code>/<guest's code>`: the link in every message. */
@@ -62,6 +64,26 @@ export default function YouScreen({ rest }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-8">
       <h1 className="break-words text-headline">{data.restaurant}</h1>
+      {data.gifts.length > 0 && (
+        <section aria-labelledby="gifts" className="flex flex-col gap-2">
+          <h2 id="gifts" className="text-title">
+            For you
+          </h2>
+          <ul className="panel-rows divide-y divide-outline-variant">
+            {data.gifts.map(({ words, code, lastDay }) => (
+              <li key={code} className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="flex min-w-0 flex-col">
+                  <span className="break-words text-label-lg">{words}</span>
+                  <span className="text-on-surface-variant">
+                    Until {dayText(lastDay)}. Works once.
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-title">{code}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {(data.mayAnswer || data.answeredToday) && (
         <Feedback given={data.answeredToday} send={(body) => send('feedback', body)} />
       )}

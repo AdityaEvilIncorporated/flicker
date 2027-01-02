@@ -1,10 +1,10 @@
 import { sql } from 'drizzle-orm';
-import { KINDS, type Kind } from '../db/schema';
+import { MESSAGE_KINDS, type MessageKind } from '../db/schema';
 import { RESULT_DAYS } from '../rules';
 import type { Act } from './store';
 
 export interface Result {
-  readonly kind: Kind;
+  readonly kind: MessageKind;
   readonly sent: number;
   /** Of those messages, after how many the guest was here again on a later day. */
   readonly cameBack: number;
@@ -18,7 +18,7 @@ export async function resultsOf(
   days: number,
 ): Promise<Result[]> {
   const { rows } = await tx.execute<{
-    kind: Kind;
+    kind: MessageKind;
     sent: number;
     came_back: number;
     answered: number;
@@ -42,7 +42,7 @@ export async function resultsOf(
        AND m.begun_at > ${at.toISOString()}::timestamptz - make_interval(days => ${days}::int)
      GROUP BY m.kind`);
   const found = new Map(rows.map((r) => [r.kind, r]));
-  return KINDS.map((kind) => {
+  return MESSAGE_KINDS.map((kind) => {
     const row = found.get(kind);
     return {
       kind,

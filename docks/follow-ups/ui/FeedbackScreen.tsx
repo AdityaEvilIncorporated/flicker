@@ -136,16 +136,18 @@ function Results() {
       ) : (
         <>
           <ul aria-label="What came of the messages" className={CARD}>
-            {KIND_LIST.flatMap((kind) => data.results.filter((r) => r.kind === kind)).map((r) => (
-              <li key={r.kind} className="px-4 py-3">
-                <p className="text-label-lg">{KIND_NAMES[r.kind]}</p>
-                <p className="text-on-surface-variant">
-                  {r.sent === 0
-                    ? 'None sent'
-                    : `${r.sent} sent, ${r.cameBack} came back, ${r.answered} answered, ${r.stopped} stopped`}
-                </p>
-              </li>
-            ))}
+            {[...KIND_LIST, 'offer' as const]
+              .flatMap((kind) => data.results.filter((r) => r.kind === kind))
+              .map((r) => (
+                <li key={r.kind} className="px-4 py-3">
+                  <p className="text-label-lg">{KIND_NAMES[r.kind]}</p>
+                  <p className="text-on-surface-variant">
+                    {r.sent === 0
+                      ? 'None sent'
+                      : `${r.sent} sent, ${r.cameBack} came back, ${r.answered} answered, ${r.stopped} stopped`}
+                  </p>
+                </li>
+              ))}
           </ul>
           <Hint>
             Came back means a visit on a later day, within 30 days. They may have come without the

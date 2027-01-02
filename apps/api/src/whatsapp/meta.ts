@@ -3,11 +3,11 @@ import {
   AUTOMATIC_FOOTER,
   AUTOMATIC_LANGUAGE,
   AUTOMATIC_TEXTS,
-  KINDS,
   STOP_BUTTON,
+  TEXT_KEYS,
   type AutomaticAnswer,
   type AutomaticMessage,
-  type Kind,
+  type TextKey,
 } from '@flicker/dock-follow-ups';
 import { z } from 'zod';
 
@@ -75,6 +75,8 @@ export interface MetaNumber {
 export interface Answer {
   readonly text: string;
   readonly buttons?: readonly { readonly id: string; readonly title: string }[];
+  /** To choose one from. Instead of buttons, and with more room. */
+  readonly list?: readonly { readonly id: string; readonly title: string }[];
 }
 
 /** Our one number at Meta. */
@@ -89,12 +91,12 @@ export interface MetaService {
   number(): Promise<MetaNumber>;
   subscribe(): Promise<void>;
   register(pin: string): Promise<void>;
-  texts(): Promise<Partial<Record<Kind, TextState>>>;
-  addText(kind: Kind): Promise<TextState>;
+  texts(): Promise<Partial<Record<TextKey, TextState>>>;
+  addText(key: TextKey): Promise<TextState>;
   /** `about` comes back with each report on it. */
   send(message: AutomaticMessage & { readonly about: string }): Promise<AutomaticAnswer>;
-  /** Only within 24 hours after the guest wrote, and from the number they wrote to. */
-  answer(from: string, phone: string, answer: Answer): Promise<void>;
+  /** Only within 24 hours after the guest wrote, and from the number they wrote to. Gives its id. */
+  answer(from: string, phone: string, answer: Answer): Promise<string>;
 }
 
 const errorBody = z.object({ error: z.object({ code: z.number() }) });
@@ -104,6 +106,9 @@ const numberBody = z.object({
   verified_name: z.string().max(200).nullish(),
   platform_type: z.string().optional(),
 });
+/** Meta wants to see what each place could hold. Made up. */
+const EXAMPLES = ['Meera', 'Sample Cafe', '20% off', 'KQ7M3P', '15 January'];
+const placesIn = (words: string) => words.match(/\{\{\d\}\}/g)?.length ?? 0;
 const stateOf = (status: string): TextState =>
   status === 'APPROVED'
     ? 'approved'
@@ -204,22 +209,22 @@ export function createMeta({
     },
     async texts() {
       const item = z.object({ name: z.string(), language: z.string(), status: z.string() });
-      const found: Partial<Record<Kind, TextState>> = {};
+      const found: Partial<Record<TextKey, TextState>> = {};
       await Promise.all(
-        KINDS.map(async (kind) => {
-          const { name } = AUTOMATIC_TEXTS[kind];
+        TEXT_KEYS.map(async (key) => {
+          const { name } = AUTOMATIC_TEXTS[key];
           const { data } = await call('GET', `${businessId}/message_templates`, listOf(item), {
             query: { name, fields: 'name,language,status', limit: '100' },
           });
           // Meta also finds names that only contain this one.
           const one = data.find((d) => d.name === name && d.language === AUTOMATIC_LANGUAGE);
-          if (one !== undefined) found[kind] = stateOf(one.status);
+          if (one !== undefined) found[key] = stateOf(one.status);
         }),
       );
       return found;
     },
-    async addText(kind) {
-      const { name, words, button } = AUTOMATIC_TEXTS[kind];
+    async addText(key) {
+      const { name, words, button } = AUTOMATIC_TEXTS[key];
       const link = `${links}/api/m/`;
       const example = `${'0'.repeat(16)}-${'0'.repeat(16)}`;
       const answer = z.object({ id: z.string(), status: z.string() });
@@ -227,7 +232,11 @@ export function createMeta({
         body: {
           ...{ name, language: AUTOMATIC_LANGUAGE, category: 'MARKETING' },
           components: [
-            { type: 'BODY', text: words, example: { body_text: [['Meera', 'Sample Cafe']] } },
+            {
+              type: 'BODY',
+              text: words,
+              example: { body_text: [EXAMPLES.slice(0, placesIn(words))] },
+            },
             { type: 'FOOTER', text: AUTOMATIC_FOOTER },
             {
               type: 'BUTTONS',
@@ -241,7 +250,7 @@ export function createMeta({
       });
       return stateOf(status);
     },
-    async send({ id, to, kind, guest, restaurant, page, about }) {
+    async send({ id, to, text: key, fills, page, about }) {
       const text = (value: string) => ({ type: 'text', text: value });
       const answer = z.object({
         messages: z.array(z.object({ id: z.string().min(1).max(200) })).min(1),
@@ -253,10 +262,10 @@ export function createMeta({
             to: to.replace(/\D/g, ''),
             biz_opaque_callback_data: about,
             template: {
-              name: AUTOMATIC_TEXTS[kind].name,
+              name: AUTOMATIC_TEXTS[key].name,
               language: { code: AUTOMATIC_LANGUAGE },
               components: [
-                { type: 'body', parameters: [text(guest), text(restaurant)] },
+                { type: 'body', parameters: fills.map(text) },
                 { type: 'button', sub_type: 'url', index: '0', parameters: [text(page)] },
                 {
                   ...{ type: 'button', sub_type: 'quick_reply', index: '1' },
@@ -272,25 +281,37 @@ export function createMeta({
         return { ok: false, problem: err.problem, about: err.about };
       }
     },
-    async answer(from, phone, { text, buttons = [] }) {
-      const answer = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
+    async answer(from, phone, { text, buttons = [], list = [] }) {
+      const answer = z.object({
+        messages: z.array(z.object({ id: z.string().min(1).max(200) })).min(1),
+      });
       const reply = buttons.map(({ id, title }) => ({
         type: 'reply',
         // Meta allows 20 letters on a button.
         reply: { id, title: title.length > 20 ? `${title.slice(0, 19).trim()}…` : title },
       }));
-      await call('POST', `${from}/messages`, answer, {
+      const { messages } = await call('POST', `${from}/messages`, answer, {
         body: {
           ...{ messaging_product: 'whatsapp', recipient_type: 'individual' },
           to: phone.replace(/\D/g, ''),
-          ...(reply.length === 0
-            ? { type: 'text', text: { preview_url: false, body: text } }
-            : {
+          ...(list.length > 0
+            ? {
                 type: 'interactive',
-                interactive: { type: 'button', body: { text }, action: { buttons: reply } },
-              }),
+                interactive: {
+                  ...{ type: 'list', body: { text } },
+                  // Meta allows ten lines of 24 letters.
+                  action: { button: 'Choose', sections: [{ rows: list.slice(0, 10) }] },
+                },
+              }
+            : reply.length === 0
+              ? { type: 'text', text: { preview_url: false, body: text } }
+              : {
+                  type: 'interactive',
+                  interactive: { type: 'button', body: { text }, action: { buttons: reply } },
+                }),
         },
       });
+      return messages[0]?.id ?? '';
     },
   };
 }

@@ -6,7 +6,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 The test restaurant (PR 137) and the repairs from the tries with Razorpay's test keys (PR 140) had no task number. Both are merged.
 
-What is live since 1 January 2027: `v1.4.0` since 2 January, 03:36 IST, with everything up to PR 192, except PR 191.
+What is live since 1 January 2027: `v1.7.0` since 2 January, 09:43 IST, with everything up to PR 204.
 
 Later features (T-121 to T-134) each take the hundred of their dock's number, up to 19. Order of the last seven: T-128, T-129, T-131, T-133, T-132, T-134, T-130 last, because it touches prices everywhere.
 
@@ -162,7 +162,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
 | [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Done (PR 113) |
 | [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Done (PR 108) |
-| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Done (PR 139). Livelier, and started at the table, in `v1.5.0` (PR 191) |
+| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Done (PR 139). Livelier, and started at the table, live in `v1.5.0` (PR 191) |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Done (PR 135) |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Done (PR 129) |
 | [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Done (PR 107) |
@@ -188,7 +188,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | T-119 | Contact and other forms that land in the admin | T-015, T-020 | Strongest | Done (PR 138) |
 | T-120 | Before approval a restaurant can only ask; the agreement is filled in while approving | T-081, T-082 | Strongest | Done (PR 144, PR 154) |
 | T-121 | D16 Rewards | T-094 | Strongest | Done (PR 148, PR 166) |
-| T-122 | D17 Follow-ups | T-121 | Strongest | Done (PR 153). Sending by itself is in `v1.5.0` (PR 196) |
+| T-122 | D17 Follow-ups | T-121 | Strongest | Done (PR 153). Sending by itself is live in `v1.5.0` (PR 196), and off until the owner's Meta account is set up. Gifts and offers are live in `v1.6.0` (PR 202). Replies and automatic answers are live in `v1.7.0` (PR 204) |
 | T-123 | D18 Games | T-121 | Strongest | Done (PR 157) |
 | T-124 | D04 Payments by guests | T-093 | Strongest | Done (PR 142, PR 145) |
 | T-125 | D09 Shifts and cash | T-093 | Strongest | Done (PR 146) |
