@@ -25,13 +25,13 @@ export interface Payment {
   at: string;
   reversed: { at: string; reason: string; staffId: string | null } | null;
 }
-/** A guest paid by UPI from their own phone, or says so. No money is recorded by it. */
+/** A guest went to pay by UPI from their own phone. No money is recorded by it. */
 export interface Claim {
   readonly id: string;
   /** Where they sit. */
   readonly placeName: string;
   readonly amountPaise: number;
-  /** Null while they are in their UPI app. */
+  /** Since when staff are asked to look. */
   readonly saidAt: string | null;
   /** On a bill: staff wrote down a UPI payment of the same sum since. It may be the same money. */
   readonly maybeTaken?: boolean;

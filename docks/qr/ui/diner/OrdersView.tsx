@@ -66,6 +66,7 @@ const lineState = (line: OrderLine) =>
 
 export function OrdersView({
   orders,
+  billComes,
   waitMinutes,
   change,
   onMenu,
@@ -73,6 +74,8 @@ export function OrdersView({
   onCall,
 }: {
   orders: readonly Order[];
+  /** Their bill stands above once there is one. It also holds what a waiter took down. */
+  billComes: boolean;
   waitMinutes: number | null;
   change: (
     path: string,
@@ -110,8 +113,17 @@ export function OrdersView({
 
   if (orders.length === 0) {
     return (
-      <Empty title="Nothing ordered yet" action={<Button onClick={onMenu}>Go to the menu</Button>}>
-        What your table sends is shown here.
+      <Empty
+        title={billComes ? 'No orders sent by phone' : 'Nothing ordered yet'}
+        action={
+          <Button look={billComes ? 'secondary' : 'primary'} onClick={onMenu}>
+            Go to the menu
+          </Button>
+        }
+      >
+        {billComes
+          ? 'What your waiter took down comes on your bill.'
+          : 'What your table sends is shown here.'}
       </Empty>
     );
   }

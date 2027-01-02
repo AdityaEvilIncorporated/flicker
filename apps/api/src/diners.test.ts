@@ -782,7 +782,6 @@ describe('every route', () => {
     'POST /api/visits/:visitId/docks/punch-card/cards',
     'GET /api/visits/:visitId/docks/payments/table',
     'POST /api/visits/:visitId/docks/payments/claims',
-    'POST /api/visits/:visitId/docks/payments/claims/:id/said',
     'POST /api/visits/:visitId/docks/payments/claims/:id/stop',
     'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
     // Token numbers, the one order whose code is held, and a takeaway that staff must accept (T-050).

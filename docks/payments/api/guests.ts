@@ -23,8 +23,8 @@ import {
   type Work,
 } from './store';
 
-/** Nobody pays one bill more often. Staff would have to answer each of them. */
-const MOST_SAID = 10;
+/** Nobody tries one bill more often. The till rings for each of them. */
+const MOST_TRIES = 20;
 
 export async function readUpiId(tx: Tx, { tenantId }: TenantSession): Promise<string | null> {
   const s = t.settings;
@@ -49,7 +49,7 @@ async function theirBills({ qr, billing }: Ask): Promise<{ place: string; bills:
   return { place, bills: answer.ok ? answer.value.bills : [] };
 }
 
-/** What is still to pay, less what somebody at the table is paying or said they paid. */
+/** What is still to pay, less what somebody at the table is paying. */
 function openOn({ bill }: Group, money: Money, claims: readonly Claim[], at: Date) {
   const holding = claims.filter((claim) => isHolding(claim, at));
   const due = duePaise(bill, money);
@@ -76,12 +76,10 @@ function forPhone(claim: Claim, money: Money, { visit, at }: Ask) {
         : claim.outcome === 'stopped' || !mine
           ? undefined
           : ('missing' as const)
-      : claim.saidAt !== null
-        ? ('said' as const)
-        : // Their own stays, for when they come back from their UPI app late.
-          mine || isHolding(claim, at)
-          ? ('paying' as const)
-          : undefined;
+      : // Their own stays until staff answer.
+        mine || isHolding(claim, at)
+        ? ('paying' as const)
+        : undefined;
   return state === undefined
     ? []
     : [{ id: claim.id, mine, state, amountPaise: claim.amountPaise, shareIndex: claim.shareIndex }];
@@ -152,7 +150,10 @@ export function registerGuestRoutes(
 
   app.get('/table', async (c) => c.json(await within(c, readTable)));
 
-  /** A guest goes to their UPI app. Others at the table see it, so that it is not paid twice. */
+  /**
+   * A guest goes to their UPI app. Staff hear of it at once and look for the money. Others at the table
+   * see it, so that it is not paid twice.
+   */
   app.post('/claims', async (c) => {
     const input = await readJson(c, claimInput);
     return change(c, async (ask) => {
@@ -167,13 +168,9 @@ export function registerGuestRoutes(
       }
       if ((await readUpiId(tx, session)) === null) refuse('no_upi');
       const mine = claims.filter((claim) => claim.visitId === visit.visitId);
-      if (mine.filter((claim) => claim.saidAt !== null).length >= MOST_SAID) refuse('too_many');
-      // Whoever starts again did not pay the first time.
-      const before = mine.filter((claim) => claim.closedAt === null && claim.saidAt === null);
-      for (const { id } of before) await saveClaim(ask, id, { closedAt: at, outcome: 'stopped' });
+      if (mine.length >= MOST_TRIES) refuse('too_many');
 
-      const others = claims.filter((claim) => !before.includes(claim));
-      const open = openOn(group, await moneyOf(tx, session, group.id), others, at);
+      const open = openOn(group, await moneyOf(tx, session, group.id), claims, at);
       if (input.duePaise !== open.duePaise) refuse('due_changed');
       const { amountPaise, shareIndex } = input;
       const isShare = open.shares.some((s) => s.index === shareIndex && s.paise === amountPaise);
@@ -183,25 +180,12 @@ export function registerGuestRoutes(
         .insert(t.claims)
         .values({
           ...{ tenantId: session.tenantId, id: changeId, billId, groupId: group.id },
-          ...{ visitId: visit.visitId, placeName: place, amountPaise, shareIndex, startedAt: at },
+          ...{ visitId: visit.visitId, placeName: place, amountPaise, shareIndex },
+          ...{ startedAt: at, saidAt: at },
         })
         .onConflictDoNothing({ target: [t.claims.tenantId, t.claims.id] })
         .returning({ id: t.claims.id });
       if (saved.length === 0) refuse('id_used');
-      return group;
-    });
-  });
-
-  /** They say that they paid. Always kept, whatever became of the bill: money may have moved. */
-  app.post('/claims/:id/said', async (c) => {
-    const id = claimId(c);
-    return change(c, async (ask) => {
-      const { claim, group } = await lockClaim(ask, id, ask.visit.visitId);
-      // Said before, or staff were quicker and answered it while they were still in their UPI app.
-      if (claim.saidAt !== null || (claim.closedAt !== null && claim.outcome !== 'stopped')) {
-        return group;
-      }
-      await saveClaim(ask, id, { saidAt: ask.at, closedAt: null, outcome: null });
       return group;
     });
   });
@@ -212,7 +196,6 @@ export function registerGuestRoutes(
     return change(c, async (ask) => {
       const { claim, group } = await lockClaim(ask, id, ask.visit.visitId);
       if (claim.closedAt !== null) return group;
-      if (claim.saidAt !== null) refuse('said_already');
       await saveClaim(ask, id, { closedAt: ask.at, outcome: 'stopped' });
       return group;
     });

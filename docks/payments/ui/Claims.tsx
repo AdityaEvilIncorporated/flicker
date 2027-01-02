@@ -53,7 +53,7 @@ function useAnswer(onDone: () => void) {
   };
 }
 
-/** On a bill: the guests who say they paid it by UPI, or are doing so now. */
+/** On a bill: the guests who are paying it by UPI. */
 export function BillClaims({
   claims,
   duePaise,
@@ -76,6 +76,24 @@ export function BillClaims({
         const sum = rupees(claim.amountPaise);
         const isMore = claim.amountPaise > duePaise;
         const isOver = isVoid || isMore || claim.maybeTaken === true || over === claim.id;
+        const notCome = (
+          <Button
+            look="secondary"
+            className={isOver ? 'col-span-2' : ''}
+            busy={busy}
+            onClick={() =>
+              void answer(
+                claim,
+                'not_arrived',
+                duePaise === 0
+                  ? 'Done. Nothing was added.'
+                  : `${claim.placeName} is asked to check`,
+              )
+            }
+          >
+            It did not come
+          </Button>
+        );
         return (
           <li
             key={claim.id}
@@ -83,18 +101,17 @@ export function BillClaims({
           >
             <p>
               <span className="block text-title">
-                {claim.placeName}{' '}
-                {claim.saidAt === null
-                  ? `is paying ${sum} by UPI now`
-                  : `says ${sum} is paid by UPI`}
+                {claim.placeName} is paying {sum} by UPI
               </span>
               {isVoid
                 ? 'This bill is void. If the money came, send it back from your UPI app.'
-                : isMore
-                  ? `Only ${rupees(duePaise)} is still to pay. Was this money taken down already?`
-                  : isOver
-                    ? `A UPI payment of ${sum} is written down already. Is it the same money?`
-                    : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
+                : duePaise === 0
+                  ? 'The bill is paid already. Is this money in it?'
+                  : isMore
+                    ? `Only ${rupees(duePaise)} is still to pay. Was this money taken down already?`
+                    : isOver
+                      ? `A UPI payment of ${sum} is written down already. Is it the same money?`
+                      : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
             </p>
             {mayAnswer && (
               <div className="grid grid-cols-2 gap-2">
@@ -115,23 +132,14 @@ export function BillClaims({
                         No, it came as well
                       </Button>
                     )}
+                    {!isVoid && notCome}
                   </>
                 ) : (
                   <>
                     <Button busy={busy} onClick={() => void confirm(claim)}>
                       {sum} came
                     </Button>
-                    {claim.saidAt !== null && (
-                      <Button
-                        look="secondary"
-                        busy={busy}
-                        onClick={() =>
-                          void answer(claim, 'not_arrived', `${claim.placeName} is asked to check`)
-                        }
-                      >
-                        It did not come
-                      </Button>
-                    )}
+                    {notCome}
                   </>
                 )}
               </div>
@@ -161,7 +169,7 @@ export default function ClaimsPart({ canChange }: PartProps) {
           >
             <IndianRupee aria-hidden className="size-5 shrink-0" />
             <span className="min-w-0 grow break-words">
-              {claim.placeName} says {rupees(claim.amountPaise)} is paid by UPI
+              {claim.placeName} is paying {rupees(claim.amountPaise)} by UPI
             </span>
             {(!device || !canChange || over === claim.id) && (
               <ChevronRight aria-hidden className="size-5 shrink-0" />

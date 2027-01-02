@@ -210,23 +210,11 @@ const Note = ({
 
 function Claim({ claim, isPaid }: { claim: GuestClaim; isPaid: boolean }) {
   const sum = rupees(claim.amountPaise);
-  const who = claim.mine ? 'You' : 'Someone at your table';
   if (claim.state === 'received') {
     return isPaid ? null : <Note icon={CircleCheck}>The restaurant has received {sum}.</Note>;
   }
-  if (claim.state === 'said') {
-    return (
-      <Note icon={Hourglass}>
-        {who} said {sum} was paid. Your waiter now checks that it came.
-      </Note>
-    );
-  }
   if (claim.state === 'paying' && !claim.mine) {
-    return (
-      <Note icon={Hourglass}>
-        {who} is paying {sum} now.
-      </Note>
-    );
+    return <Note icon={Hourglass}>Someone at your table is paying {sum} now.</Note>;
   }
   return null;
 }
@@ -320,7 +308,7 @@ function Choose({
   );
 }
 
-/** They went to their UPI app. It tells this page nothing, so they say how it went. */
+/** They went to their UPI app. It tells this page nothing, so staff look whether the money came. */
 function Paying({
   bill,
   claim,
@@ -335,16 +323,18 @@ function Paying({
   reload: () => void;
 }) {
   const sum = rupees(claim.amountPaise);
+  /** Somebody else may have paid the bill meanwhile. Then nothing here leads to paying it twice. */
+  const isOpen = claim.amountPaise <= bill.duePaise;
   const link = upiLink({ upiId, name: bill.seller }, claim.amountPaise, bill.number);
   const [code, setCode] = useState(false);
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string>();
   const { run, busy } = useOneAtATime();
-  const tell = (how: 'said' | 'stop') =>
+  const stop = () =>
     run(
       async () => {
         setProblem(undefined);
-        await callServer(`${path}/claims/${claim.id}/${how}`, {
+        await callServer(`${path}/claims/${claim.id}/stop`, {
           ...{ method: 'POST', timeoutMs: ANSWER_MS, quiet: true, body: {} },
         });
         reload();
@@ -354,45 +344,47 @@ function Paying({
 
   return (
     <section aria-label={`Paying ${sum}`} className="flex flex-col gap-4">
-      <p>
-        Pay {sum} to {bill.seller} in your UPI app, then come back here.
-      </p>
-      <a
-        href={link}
-        className="flex min-h-touch items-center justify-center rounded bg-surface-high px-5 py-2 text-label-lg"
-      >
-        Open UPI app
-      </a>
-      <div className="flex flex-col gap-2 border-t border-outline-variant pt-3">
-        <p className="text-on-surface-variant">
-          Does it not open, or say no? Pay {sum} to this UPI ID yourself:
-        </p>
-        <p className="flex items-center justify-between gap-3">
-          <span className="min-w-0 text-title break-all select-all">{upiId}</span>
-          <Button
-            look="quiet"
-            onClick={() =>
-              void navigator.clipboard?.writeText(upiId).then(
-                () => setCopied(true),
-                () => undefined,
-              )
-            }
+      {isOpen && (
+        <>
+          <p>
+            Pay {sum} to {bill.seller} in your UPI app.
+          </p>
+          <a
+            href={link}
+            className="flex min-h-touch items-center justify-center rounded bg-surface-high px-5 py-2 text-label-lg"
           >
-            <span aria-live="polite">{copied ? 'Copied' : 'Copy ID'}</span>
-          </Button>
-        </p>
-        {code ? (
-          <QrDisplay value={link} label={`UPI code for ${sum}`} />
-        ) : (
-          <Button look="quiet" className="self-start px-0" onClick={() => setCode(true)}>
-            Show a code to pay from another phone
-          </Button>
-        )}
-      </div>
-      <Button block busy={busy} onClick={() => void tell('said')}>
-        I have paid {sum}
-      </Button>
-      <Button block look="secondary" disabled={busy} onClick={() => void tell('stop')}>
+            Open UPI app
+          </a>
+          <div className="flex flex-col gap-2 border-t border-outline-variant pt-3">
+            <p className="text-on-surface-variant">
+              Does it not open, or say no? Pay {sum} to this UPI ID yourself:
+            </p>
+            <p className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-title break-all select-all">{upiId}</span>
+              <Button
+                look="quiet"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(upiId).then(
+                    () => setCopied(true),
+                    () => undefined,
+                  )
+                }
+              >
+                <span aria-live="polite">{copied ? 'Copied' : 'Copy ID'}</span>
+              </Button>
+            </p>
+            {code ? (
+              <QrDisplay value={link} label={`UPI code for ${sum}`} />
+            ) : (
+              <Button look="quiet" className="self-start px-0" onClick={() => setCode(true)}>
+                Show a code to pay from another phone
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      <Note icon={Hourglass}>Your waiter checks that {sum} came.</Note>
+      <Button block look="secondary" busy={busy} onClick={() => void stop()}>
         I did not pay
       </Button>
       <Problem text={problem} />
