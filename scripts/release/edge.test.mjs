@@ -2,9 +2,37 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { headersFor, pageHeaders, SITES, siteConfig, TARGETS, workerConfig } from './edge.mjs';
+import {
+  headersFor,
+  onceMore,
+  pageHeaders,
+  SITES,
+  siteConfig,
+  TARGETS,
+  workerConfig,
+} from './edge.mjs';
 
 const script = fileURLToPath(new URL('./edge.mjs', import.meta.url));
+
+describe('an upload', () => {
+  /** Refused the first so many times. */
+  const upload = (refused) => {
+    const work = () => {
+      work.tries += 1;
+      if (work.tries <= refused) throw new Error('Refused');
+    };
+    work.tries = 0;
+    return work;
+  };
+
+  it('is tried once more when it is refused, and then stops the release', async () => {
+    const [good, late, bad] = [upload(0), upload(1), upload(9)];
+    await onceMore(good, 0);
+    await onceMore(late, 0);
+    await expect(onceMore(bad, 0)).rejects.toThrow('Refused');
+    expect([good.tries, late.tries, bad.tries]).toEqual([1, 2, 2]);
+  });
+});
 
 describe('release settings', () => {
   it('gives the Worker no public address', () => {

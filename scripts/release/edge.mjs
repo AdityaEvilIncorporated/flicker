@@ -145,6 +145,20 @@ function run(command, args, cwd = ROOT) {
   if (status !== 0) throw new Error(`${command} ${args.slice(0, 3).join(' ')} failed`);
 }
 
+/**
+ * Cloudflare now and then refuses an upload that it takes a moment later, and a release must not stop
+ * half way for that. To upload the same files again changes nothing.
+ */
+export async function onceMore(upload, waitMs = 5_000) {
+  try {
+    upload();
+  } catch (e) {
+    console.error(`${e.message}. Once more in a moment`);
+    await new Promise((done) => setTimeout(done, waitMs));
+    upload();
+  }
+}
+
 export function assembleEdge(target, linkId, stores) {
   rmSync(OUT, { recursive: true, force: true });
   const from = (name) => join(ROOT, 'infra/edge', name);
@@ -222,15 +236,12 @@ async function main(target, tag) {
   if (target === 'build') return;
 
   // The Worker first: the sites need it to exist.
-  run('pnpm', ['dlx', WRANGLER, 'deploy'], join(OUT, 'worker'));
+  await onceMore(() => run('pnpm', ['dlx', WRANGLER, 'deploy'], join(OUT, 'worker')));
   for (const project of Object.values(SITES)) {
-    run(
-      'pnpm',
-      // prettier-ignore
-      ['dlx', WRANGLER, 'pages', 'deploy', '--branch', TARGETS[target].branch,
-        '--commit-hash', version.slice(-12), '--commit-message', version, '--commit-dirty=true'],
-      join(OUT, project),
-    );
+    // prettier-ignore
+    const args = ['dlx', WRANGLER, 'pages', 'deploy', '--branch', TARGETS[target].branch,
+      '--commit-hash', version.slice(-12), '--commit-message', version, '--commit-dirty=true'];
+    await onceMore(() => run('pnpm', args, join(OUT, project)));
   }
   console.log(`${version} is on ${target}`);
 }
