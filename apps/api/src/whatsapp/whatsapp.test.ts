@@ -108,6 +108,8 @@ let desk: WhatsAppDesk;
 const clock = { now: NOON };
 const off = new Set<string>();
 const rewards = fakeRewards();
+/** Menu is off. */
+const menu = { calls: { readMenu: async () => ({ ok: false }) } };
 const guestKey = randomBytes(32).toString('hex');
 
 function deskFor(numberId: string) {
@@ -124,7 +126,10 @@ function deskFor(numberId: string) {
       guestKey,
       links: LINKS,
     },
-    dockOf: async (id) => (off.has(id) ? undefined : () => () => rewards.calls as never),
+    dockOf: async (id) =>
+      off.has(id)
+        ? undefined
+        : () => (id: string) => (id === 'menu' ? menu : rewards).calls as never,
     logger: createLogger({ write: () => undefined }),
     now: () => clock.now,
   });
@@ -266,6 +271,14 @@ function phone() {
         message({
           type: 'interactive',
           interactive: { type: 'button_reply', button_reply: { id, title: 'A button' } },
+        }),
+      ),
+    /** A line of a list. */
+    pick: (id: string) =>
+      hear(
+        message({
+          type: 'interactive',
+          interactive: { type: 'list_reply', list_reply: { id, title: 'A line' } },
         }),
       ),
     start: (shop: Shop, options?: Parameters<typeof message>[1]) =>
@@ -758,6 +771,119 @@ describe('staff answer', () => {
       expect((await waiter.send('GET', url)).status).toBe(403);
     }
     expect((await waiter.send('POST', `${at}/answers`, words)).status).toBe(403);
+  });
+});
+
+describe('the assistant', () => {
+  const topics = [
+    { id: randomUUID(), title: 'Opening hours', words: 'Every day from 8 am to 11 pm.' },
+    { id: randomUUID(), title: 'Parking', words: 'Behind the house.' },
+  ];
+  const [hours] = topics;
+  const begin = async ({ active = true, limit = 100 } = {}) => {
+    const shop = await restaurant('Cafe Aam', { limit });
+    await shop.ok('POST', '/assistant', { id: randomUUID(), active, topics });
+    const guest = phone();
+    await guest.start(shop);
+    later(MINUTE);
+    const before = meta.messages.length;
+    const said = () =>
+      meta.messages
+        .slice(before)
+        .map((m) => (m.body.text?.body ?? m.body.interactive.body.text) as string);
+    const rows = () =>
+      (meta.messages.at(-1)?.body.interactive?.action.sections[0].rows ?? []) as {
+        id: string;
+        title: string;
+      }[];
+    const pick = (key: string) => guest.pick(`ask:${shop.tenantId}:${key}`);
+    return { shop, guest, said, rows, pick };
+  };
+
+  test('says nothing until a manager switched it on', async () => {
+    const { shop, guest, said } = await begin({ active: false });
+    await guest.write('Opening hours?');
+    expect(said()).toEqual([]);
+    const body = { id: randomUUID(), active: true, topics };
+    const at = '/api/docks/follow-ups/assistant';
+    const waiter = await shop.till('waiter');
+    expect((await waiter.send('POST', at, body)).status).toBe(403);
+    const twice = { ...body, topics: [topics[0], topics[0]] };
+    expect((await shop.manager.send('POST', at, twice)).status).toBe(400);
+  });
+
+  test('knows the words of the restaurant, offers the list once, and always a person', async () => {
+    const { shop, guest, said, rows } = await begin();
+    await guest.write('What are your opening hours today?');
+    expect(said()).toEqual([
+      '*Cafe Aam*\nEvery day from 8 am to 11 pm.\n\nAnything else? Just write it here.',
+    ]);
+    await guest.write('Hello');
+    expect(said()).toHaveLength(2);
+    // Menu is off here, so it is not offered.
+    expect(rows().map((r) => r.title)).toEqual([
+      ...['Opening hours', 'Parking', 'My gifts and birthday', 'Ask a person'],
+    ]);
+    for (const row of rows()) expect(row.title.length).toBeLessThanOrEqual(24);
+    await guest.write('We are six people on Sunday');
+    await guest.write('Opening hours and parking?');
+    expect(said()).toHaveLength(2);
+    // Staff still see everything that was typed as new.
+    expect((await shop.ok('GET', '/chats')).chats).toMatchObject([{ unseen: 4 }]);
+  });
+
+  test('answers what is tapped, for that restaurant', async () => {
+    const { shop, guest, said, pick } = await begin();
+    await guest.start(await restaurant('Cafe Bel'));
+    later(MINUTE);
+    await pick(hours?.id ?? '');
+    expect(said().at(-1)).toContain('*Cafe Aam*\nEvery day');
+    await pick('page');
+    expect(said().at(-1)).toContain(`${LINKS}/api/m/${shop.code}-`);
+    await pick('gone');
+    expect(said().at(-1)).toContain('Choose below');
+    const { chats } = await shop.ok('GET', '/chats');
+    expect(chats).toMatchObject([{ unseen: 0 }]);
+    const { lines } = await shop.ok('GET', `/chats/${chats[0].customerId}`);
+    expect(lines.filter((l: { byItself?: boolean }) => l.byItself === true)).toHaveLength(3);
+    // And nobody reaches a restaurant whose chat they never opened.
+    const count = said().length;
+    await phone().pick(`ask:${shop.tenantId}:page`);
+    expect(said().slice(count).join()).not.toContain('/api/m/');
+  });
+
+  test('is silent while a person answers, and after STOP', async () => {
+    const { shop, guest, said, pick } = await begin();
+    await pick('person');
+    expect(said()).toHaveLength(1);
+    await guest.write('Parking?');
+    expect(said()).toHaveLength(1);
+    expect((await shop.ok('GET', '/chats')).chats).toMatchObject([{ unseen: 2 }]);
+    later(13 * HOUR);
+    await guest.write('Parking?');
+    expect(said()).toHaveLength(2);
+    const { chats } = await shop.ok('GET', '/chats');
+    const words = { id: randomUUID(), words: 'We keep you a place.' };
+    const at = `/api/docks/follow-ups/chats/${chats[0].customerId}/answers`;
+    expect((await shop.manager.send('POST', at, words)).status).toBe(200);
+    await guest.write('Parking?');
+    expect(said()).toHaveLength(3);
+    await guest.write('STOP');
+    await pick('page');
+    expect(said().join()).not.toContain('/api/m/');
+  });
+
+  test('answers a message once, a program only a few times, and nothing above the limit', async () => {
+    const { guest, said, pick } = await begin();
+    const id = randomUUID();
+    await guest.write('Parking?', { id });
+    await guest.write('Parking?', { id });
+    expect(said()).toHaveLength(1);
+    for (let i = 0; i < 12; i += 1) await pick('page');
+    expect(said()).toHaveLength(8);
+    const few = await begin({ limit: 1 });
+    await few.guest.write('Parking?');
+    expect(few.said()).toEqual([]);
   });
 });
 

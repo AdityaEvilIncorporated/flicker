@@ -71,7 +71,7 @@ const ownPage = (page: Page) =>
     `${AT}/guests/${page.url().split('/').pop() ?? ''}/link`,
   );
 /** What a guest writes to our number, as WhatsApp tells it. */
-async function write(body: string) {
+async function write(body: string, tapped?: string) {
   const sent = await fetch('http://127.0.0.1:3000/api/whatsapp/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -87,8 +87,14 @@ async function write(body: string) {
                 metadata: { phone_number_id: '100000001' },
                 messages: [
                   {
-                    ...{ id: `wamid.${crypto.randomUUID()}`, from: `91${NUMBER}`, type: 'text' },
-                    ...{ timestamp: String(Math.floor(Date.now() / 1000)), text: { body } },
+                    ...{ id: `wamid.${crypto.randomUUID()}`, from: `91${NUMBER}` },
+                    timestamp: String(Math.floor(Date.now() / 1000)),
+                    ...(tapped === undefined
+                      ? { type: 'text', text: { body } }
+                      : {
+                          type: 'interactive',
+                          interactive: { list_reply: { id: tapped, title: 'Menu' } },
+                        }),
                   },
                 ],
               },
@@ -365,6 +371,27 @@ test('a guest starts the chat on WhatsApp from the menu, and adds a birthday', a
   await expect(page.getByText('Yes, from 8 pm.')).toBeVisible();
   await expect(page.getByLabel('Your answer')).toHaveValue('');
   await checked(page, 'chat');
+
+  // The owner lets the assistant answer. It is silent while the cashier has just answered.
+  await signIn(page, OWNER);
+  await page.goto(setup);
+  await link(page, /^Automatic answers/).click();
+  await page.getByRole('switch', { name: 'Answer guests by itself' }).click();
+  await button(page, 'Add a question').click();
+  await expect(button(page, 'Save answers')).toBeDisabled();
+  await page.getByLabel('Title', { exact: true }).fill('Opening hours');
+  await page.getByLabel('Answer', { exact: true }).fill('Every day from 8 am to 11 pm.');
+  await checked(page, 'assistant');
+  await button(page, 'Save answers').click();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await page.goto('/#/d/follow-ups/chats');
+  await link(page, /table for six/).click();
+  await write('Opening hours?');
+  await expect(page.getByText('Opening hours?')).toBeVisible();
+  await write('', `ask:${tenantId}:menu`);
+  await expect(page.getByText(/^Our menu: http/)).toBeVisible();
+  await expect(page.getByText(/^Answered by itself/)).toHaveCount(1);
+  await checked(page, 'chat-assistant');
   await write('STOP');
   await expect(page.getByText(/^The guest wants no more messages/)).toBeVisible();
   await expect(page.getByLabel('Your answer')).toBeHidden();

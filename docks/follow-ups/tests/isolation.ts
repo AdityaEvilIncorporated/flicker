@@ -78,6 +78,10 @@ export const isolationCases: IsolationCases = {
     }),
     change: { body: null },
   },
+  dk_follow_ups_assistants: {
+    row: (tenantId) => ({ ...ids(tenantId), active: true, topics: '[]' }),
+    change: {},
+  },
   dk_follow_ups_answers: {
     row: (tenantId) => ({
       ...ids(tenantId),

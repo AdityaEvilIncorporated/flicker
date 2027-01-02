@@ -1,4 +1,5 @@
 import type { WhatsAppView } from '../api/index';
+import type { Assistant } from '../api/assistant';
 import type { Chat, ChatView, Line } from '../api/chats';
 import type { OfferPlan, ShownOffer } from '../api/offers';
 import type { Result } from '../api/results';
@@ -7,6 +8,7 @@ import type { Audience, Kind, MessageKind, MessageState } from '../db/schema';
 import type { GiftTerms } from '../gift';
 
 export type {
+  Assistant,
   Audience,
   Chat,
   ChatView,

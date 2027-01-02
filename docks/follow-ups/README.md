@@ -87,9 +87,12 @@ only within 24 hours after the guest wrote, while the yes from the guest's own p
 never to a newer number. At most 20 until the guest writes again. Each counts one against the month's limit, has the
 restaurant's name on it, and is saved before it leaves, so the same one is never sent twice. Staff never see the number.
 
-**Next**: a chatbot:
-its place is the end of `take` in `desk.ts`, where the restaurant is known and the reply is kept. It may read only what
-that restaurant's public pages show, and must always offer a person.
+**The assistant answers by itself** what guests often ask, if a manager switched it on (`api/assistant.ts`). No model and
+no guessing: it knows the public menu's address, the guest's own page and up to seven questions that the restaurant
+typed. A short text that holds all words of one title gets that answer. Anything else gets the list to choose from, once
+in 12 hours, and always with "Ask a person". After that, or after an answer of the staff, it is silent for 12 hours and
+answers only what is tapped. Never more than 8 an hour. Its answers are in the chat and count against the month's limit.
+Every typed message stays new for the staff.
 
 ## Routes, under `/api/docks/follow-ups`
 
@@ -98,6 +101,7 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 
 | Route | |
 |---|---|
+| `GET /assistant`, `POST /assistant` | The automatic answers |
 | `GET /chats`, `GET /chats/:customerId` | Who wrote, and one chat, with until when an answer may go |
 | `POST /chats/:customerId/seen`, `…/answers` | Somebody read these replies; an answer of the staff |
 | `GET /queue` | Who is due, and what was opened and not decided |

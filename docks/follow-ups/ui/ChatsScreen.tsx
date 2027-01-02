@@ -154,13 +154,16 @@ function ChatLine({ line }: { line: Line }) {
   const state = !ours || line.state === 'sent' ? '' : line.state === 'open' ? ', on its way' : '';
   return (
     <li className={`flex flex-col gap-1 ${ours ? 'items-end' : 'items-start'}`}>
-      <span className="sr-only">{ours ? 'You' : 'The guest'}</span>
+      <span className="sr-only">
+        {!ours ? 'The guest' : line.byItself ? 'The assistant' : 'You'}
+      </span>
       <p
         className={`max-w-[85%] rounded px-4 py-2 break-words whitespace-pre-line ${ours ? 'bg-surface-high' : 'panel'}`}
       >
         {line.words ?? noText}
       </p>
       <span className={ours && line.state === 'failed' ? 'text-error' : 'text-on-surface-variant'}>
+        {ours && line.byItself ? 'Answered by itself, ' : ''}
         {at}
         {state}
         {ours && line.state === 'failed' ? ', it may not have gone' : ''}

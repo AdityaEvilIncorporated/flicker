@@ -20,13 +20,15 @@ import * as t from '../db/schema';
 import { followUpsManifest } from '../manifest';
 import type { TextKey } from '../automatic';
 import { isQuiet } from '../rules';
-import { beginAnswer, decideAnswer, listChats, readChat, seeChat } from './chats';
+import { newestAssistant } from './assistant';
+import { beginAnswer, decideAnswer, listChats, readChat, seeChat, type Done } from './chats';
 import { listDue } from './due';
 import { forgetOldReplies } from './heard';
 import { agree, setBirthday, stopByStaff, takeRow } from './guests';
 import {
   agreeInput,
   answerInput,
+  assistantInput,
   birthdayInput,
   doneInput,
   guestInput,
@@ -59,6 +61,7 @@ import {
   type PersonAct,
 } from './store';
 
+export { assist, noteSaid } from './assistant';
 export { createFollowUpsConsumer, followUpsConsumer } from './events';
 export {
   asksToStop,
@@ -135,15 +138,16 @@ const NO_WHATSAPP: WhatsAppFor = async () => ({
 });
 
 /** Sends what staff wrote to one guest, from the shared number and with the restaurant's name. */
-export type AnswerGuest = (
-  tenantId: string,
-  phone: string,
-  words: string,
-) => Promise<
+export type AnswerGuest = (tenantId: string, phone: string, words: string) => Promise<Answered>;
+export type Answered =
   | { readonly ok: true; readonly id: string }
   /** `limit`: none is left this month. `unknown`: it may have gone all the same. */
-  | { readonly ok: false; readonly problem: string; readonly mayHaveGone: boolean }
->;
+  | { readonly ok: false; readonly problem: string; readonly mayHaveGone: boolean };
+/** What to keep of it. */
+export const doneOf = (answered: Answered): Done =>
+  answered.ok
+    ? { state: 'sent', providerId: answered.id }
+    : { state: 'failed', problem: answered.mayHaveGone ? 'unknown' : answered.problem };
 const NO_ANSWERS: AnswerGuest = async () => ({ ok: false, problem: 'off', mayHaveGone: false });
 
 export interface FollowUpsOptions {
@@ -372,6 +376,33 @@ function registerRoutes(
     });
   });
 
+  // What is answered by itself
+
+  app.get('/assistant', mayServe, async (c) =>
+    c.json({ assistant: await look(c, (act) => newestAssistant(act)) }),
+  );
+
+  app.post('/assistant', mayManage, async (c) => {
+    const input = await readJson(c, assistantInput);
+    return change(c, async (act) => {
+      const { tx, session, staffId } = act;
+      const added = await tx
+        .insert(t.assistants)
+        .values({ tenantId: session.tenantId, staffId, ...input })
+        .onConflictDoNothing()
+        .returning({ id: t.assistants.id });
+      if (added.length > 0) {
+        await act.log({
+          action: 'follow_ups.assistant_changed',
+          recordId: input.id,
+          details: { active: input.active ? 1 : 0, questions: input.topics.length },
+        });
+      }
+      const body = { assistant: await newestAssistant(act) };
+      return { repeat: added.length === 0, record: input.id, body };
+    });
+  });
+
   // What guests wrote
 
   app.get('/chats', mayServe, async (c) => c.json(await look(c, (act) => listChats(act))));
@@ -404,15 +435,7 @@ function registerRoutes(
     if (!begun.repeat) {
       const { tenantId } = deps.getSession(c);
       const done = await answer(tenantId, begun.phone, input.words);
-      await look(c, (act) =>
-        decideAnswer(
-          act,
-          input.id,
-          done.ok
-            ? { state: 'sent', providerId: done.id }
-            : { state: 'failed', problem: done.mayHaveGone ? 'unknown' : done.problem },
-        ),
-      );
+      await look(c, (act) => decideAnswer(act, input.id, doneOf(done)));
       tellScreens(deps.getSession(c), followUpsManifest, customerId);
     } else c.header('X-Idempotent-Replay', 'true');
     return c.json(await look(c, (act) => readChat(act, customerId)));

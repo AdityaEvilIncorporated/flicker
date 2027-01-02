@@ -81,6 +81,8 @@ export type Line = { readonly id: string; readonly at: string } & (
     }
   | {
       readonly from: 'staff';
+      /** The assistant answered, and no person. */
+      readonly byItself: boolean;
       readonly words: string | null;
       readonly state: 'open' | 'sent' | 'failed';
     }
@@ -114,7 +116,7 @@ async function lastWrote({ tx, session }: Ask, customerId: string): Promise<Date
  * Until when the restaurant may answer: a day after the guest wrote. Not after a stop, and not when the
  * number is another one since: then the yes from their own phone stands no more.
  */
-async function openUntil(
+export async function openUntil(
   act: Pick<Act, 'tx' | 'session' | 'at'>,
   customerId: string,
 ): Promise<{ phone: string; until: Date; wroteAt: Date } | undefined> {
@@ -178,7 +180,7 @@ export async function readChat(
     })),
     ...answered.toReversed().map((one) => ({
       ...{ id: one.id, from: 'staff' as const, at: one.begunAt.toISOString() },
-      ...{ words: one.body, state: one.state },
+      ...{ words: one.body, state: one.state, byItself: one.byWhom === 'assistant' },
     })),
     ...sent.toReversed().map((one) => ({
       ...{ id: one.id, from: 'server' as const, at: one.at.toISOString() },
@@ -236,7 +238,10 @@ export async function beginAnswer(
   if (open === undefined) refuse('chat_closed');
   const since = await tx.$count(
     a,
-    and(eq(a.tenantId, tenantId), eq(a.customerId, customerId), gte(a.begunAt, open.wroteAt)),
+    and(
+      ...[eq(a.tenantId, tenantId), eq(a.customerId, customerId), eq(a.byWhom, 'staff')],
+      gte(a.begunAt, open.wroteAt),
+    ),
   );
   if (since >= MOST_ANSWERS) refuse('many_answers');
   await tx.insert(a).values({
@@ -245,15 +250,12 @@ export async function beginAnswer(
   return { repeat: false, phone: open.phone };
 }
 
-export async function decideAnswer(
-  { tx, session }: Ask,
-  id: string,
-  done: {
-    readonly state: 'sent' | 'failed';
-    readonly problem?: string;
-    readonly providerId?: string;
-  },
-): Promise<void> {
+export interface Done {
+  readonly state: 'sent' | 'failed';
+  readonly problem?: string;
+  readonly providerId?: string;
+}
+export async function decideAnswer({ tx, session }: Ask, id: string, done: Done): Promise<void> {
   const a = t.answers;
   await tx
     .update(a)

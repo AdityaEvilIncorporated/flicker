@@ -124,6 +124,21 @@ export const answers = pgTable('dk_follow_ups_answers', {
   providerId: text('provider_id'),
   ...by,
   begunAt: at('begun_at').notNull(),
+  byWhom: text('by_whom').$type<'staff' | 'assistant'>().notNull().default('staff'),
+  topic: text('topic'),
+  createdAt,
+});
+
+export interface Topic {
+  readonly id: string;
+  readonly title: string;
+  readonly words: string;
+}
+export const assistants = pgTable('dk_follow_ups_assistants', {
+  ...ids,
+  active: boolean('active').notNull(),
+  topics: jsonb('topics').$type<readonly Topic[]>().notNull(),
+  staffId: uuid('staff_id'),
   createdAt,
 });
 

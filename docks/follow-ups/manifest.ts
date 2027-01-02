@@ -15,6 +15,7 @@ export const followUpsManifest = {
     'dk_follow_ups_messages',
     'dk_follow_ups_replies',
     'dk_follow_ups_answers',
+    'dk_follow_ups_assistants',
     'dk_follow_ups_feedback',
     'dk_follow_ups_stops',
   ],
@@ -23,7 +24,7 @@ export const followUpsManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['rewards', 'punch-card'],
+  usesDocks: ['rewards', 'punch-card', 'menu'],
   events: {
     sends: [],
     consumes: ['rewards.visit.changed', 'punch-card.stamp.changed'],
