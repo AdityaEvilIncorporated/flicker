@@ -142,7 +142,11 @@ beforeAll(() => {
     secret: 'unit-test-placeholder-only-value-not-real',
   });
   diners.mount(world.app, { openDocks: async () => ['follow-ups'] });
-  const dock = createFollowUpsDock({ now: () => clock.now, whatsApp: (id) => desk.view(id) });
+  const dock = createFollowUpsDock({
+    now: () => clock.now,
+    whatsApp: (id) => desk.view(id),
+    answer: (...args) => desk.answer(...args),
+  });
   mountDocks(world.app, [dock], {
     diners,
     controlDb: world.databases.control,
@@ -204,7 +208,7 @@ async function restaurant(name: string, { limit = 100 } = {}) {
       tenantId,
     ]);
   return {
-    ...{ tenantId, name, code: code as string, ok, rows, manager },
+    ...{ tenantId, name, code: code as string, ok, rows, manager, till: place.till },
     replies: async () => (await rows('replies')).map((r) => r.body as string | null),
     customers: () =>
       dataSql(`SELECT * FROM customers WHERE tenant_id = $1 AND phone IS NOT NULL`, [tenantId]),
@@ -626,6 +630,134 @@ describe('a yes of the guest holds only for what it was given', () => {
     await guest.start(shop);
     await staff(shop);
     expect(await sends(shop)).toEqual([guest.digits]);
+  });
+});
+
+describe('staff answer', () => {
+  const begin = async (limit = 100) => {
+    const shop = await restaurant('Cafe Aam', { limit });
+    const guest = phone();
+    await guest.start(shop);
+    later(MINUTE);
+    await guest.write('Are you open today?');
+    const { chats } = await shop.ok('GET', '/chats');
+    const path = `/chats/${chats[0].customerId}`;
+    const say = (words: string, id: string = randomUUID()) =>
+      shop.manager.send('POST', `/api/docks/follow-ups${path}/answers`, { id, words });
+    const reason = async (words = 'Yes') => {
+      const res = await say(words);
+      expect(res.status).toBe(409);
+      return ((await res.json()) as { refusal: { reason: string } }).refusal.reason;
+    };
+    return { shop, guest, chats, path, say, reason };
+  };
+
+  test('with the name of the restaurant on it, once, and no number reaches the screen', async () => {
+    const { shop, guest, chats, path, say } = await begin();
+    expect(chats).toMatchObject([{ words: 'Are you open today?', unseen: 1, isStop: false }]);
+    const sent = await shop.sent();
+    const id = randomUUID();
+    for (let i = 0; i < 2; i += 1) expect((await say('Yes, until 11.', id)).status).toBe(200);
+    expect(meta.answers.at(-1)).toBe('*Cafe Aam*\nYes, until 11.');
+    expect(meta.messages.at(-1)?.body.to).toBe(guest.digits);
+    expect(meta.answers.filter((a) => a.includes('until 11'))).toHaveLength(1);
+    expect(await shop.sent()).toBe(sent + 1);
+    const chat = await shop.ok('GET', path);
+    expect(chat.lines).toMatchObject([
+      { from: 'guest', kind: 'start' },
+      { from: 'guest', words: 'Are you open today?' },
+      { from: 'staff', words: 'Yes, until 11.', state: 'sent' },
+    ]);
+    expect(JSON.stringify([chat, chats])).not.toContain(guest.digits.slice(2));
+    await shop.ok('POST', `${path}/seen`, { replies: [chat.lines[1].id] });
+    expect((await shop.ok('GET', '/chats')).chats).toMatchObject([{ unseen: 0 }]);
+  });
+
+  test('a reply to that answer finds its restaurant', async () => {
+    const { shop, guest, say } = await begin();
+    await say('Yes, until 11.');
+    const wamid = (await shop.rows('answers'))[0]?.provider_id as string;
+    const other = await restaurant('Cafe Bel');
+    later(MINUTE);
+    await guest.start(other);
+    await guest.answer(wamid, 'Then keep us a table');
+    expect(await shop.replies()).toContain('Then keep us a table');
+    expect(await other.replies()).not.toContain('Then keep us a table');
+  });
+
+  test('not a day later, not after a stop, and again when the guest writes', async () => {
+    const { shop, guest, path, reason, say } = await begin();
+    later(24 * HOUR);
+    expect(await shop.ok('GET', path)).toMatchObject({ until: null });
+    expect(await reason()).toBe('chat_closed');
+    await guest.write('Hello?');
+    expect((await say('Yes')).status).toBe(200);
+    later(MINUTE);
+    await guest.write('STOP');
+    expect(await shop.ok('GET', path)).toMatchObject({ until: null });
+    expect(await reason()).toBe('chat_closed');
+    expect((await shop.ok('GET', '/chats')).chats).toMatchObject([{ isStop: true, words: 'STOP' }]);
+  });
+
+  test('not to a newer number of the guest', async () => {
+    const { shop, path, reason } = await begin();
+    const customerId = path.split('/').at(-1);
+    const change = { phone: `+${phone().digits}` };
+    const changed = await shop.manager.send('PATCH', `/api/customers/${customerId}`, change);
+    expect(changed.status).toBe(200);
+    const { guests } = await shop.ok('GET', '/guests');
+    const guest = guests.find((g: { customerId: string }) => g.customerId === customerId);
+    const agree = `/api/docks/follow-ups/guests/${guest.guestId}/agree`;
+    expect((await shop.manager.send('POST', agree, { id: randomUUID() })).status).toBe(200);
+    expect(await reason()).toBe('chat_closed');
+  });
+
+  test('only so many until the guest writes, and within the limit of the month', async () => {
+    const many = await begin();
+    for (let i = 0; i < 20; i += 1) expect((await many.say(`Answer ${i}`)).status).toBe(200);
+    expect(await many.reason()).toBe('many_answers');
+    const few = await begin(1);
+    const before = meta.messages.length;
+    const chat = (await (await few.say('Yes')).json()) as { lines: object[] };
+    expect(chat.lines.at(-1)).toMatchObject({ from: 'staff', state: 'failed' });
+    expect(await few.shop.rows('answers')).toMatchObject([{ state: 'failed', problem: 'limit' }]);
+    expect(meta.messages).toHaveLength(before);
+  });
+
+  test('one that WhatsApp refuses costs nothing and is shown as not sent', async () => {
+    const { shop, say } = await begin();
+    const sent = await shop.sent();
+    meta.refuse = 131047;
+    const chat = (await (await say('Yes')).json()) as { lines: object[] };
+    expect(chat.lines.at(-1)).toMatchObject({ state: 'failed' });
+    expect(await shop.sent()).toBe(sent);
+    expect(JSON.stringify(await shop.rows('answers'))).not.toContain('Secret words');
+    // What became of it, and the words, stay as they are, also for somebody at the database.
+    for (const set of [`state = 'sent'`, `body = 'Other words'`, `begun_at = now()`]) {
+      await expect(
+        dataSql(`UPDATE dk_follow_ups_answers SET ${set} WHERE tenant_id = $1`, [shop.tenantId]),
+      ).rejects.toMatchObject({ code: '42501' });
+    }
+  });
+
+  test('another restaurant and a waiter get nothing', async () => {
+    const { shop, chats, path } = await begin();
+    const other = await restaurant('Cafe Bel');
+    expect((await other.ok('GET', '/chats')).chats).toEqual([]);
+    const at = `/api/docks/follow-ups${path}`;
+    const words = { id: randomUUID(), words: 'Yes' };
+    const before = meta.messages.length;
+    expect((await other.manager.send('GET', at)).status).toBe(404);
+    expect((await other.manager.send('POST', `${at}/answers`, words)).status).toBe(404);
+    const seen = { replies: [randomUUID()] };
+    expect((await other.manager.send('POST', `${at}/seen`, seen)).status).toBe(200);
+    expect(meta.messages).toHaveLength(before);
+    expect(chats).toHaveLength(1);
+    const waiter = await shop.till('waiter');
+    for (const url of ['/api/docks/follow-ups/chats', at]) {
+      expect((await waiter.send('GET', url)).status).toBe(403);
+    }
+    expect((await waiter.send('POST', `${at}/answers`, words)).status).toBe(403);
   });
 });
 

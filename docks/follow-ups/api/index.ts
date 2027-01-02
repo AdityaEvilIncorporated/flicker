@@ -20,11 +20,13 @@ import * as t from '../db/schema';
 import { followUpsManifest } from '../manifest';
 import type { TextKey } from '../automatic';
 import { isQuiet } from '../rules';
+import { beginAnswer, decideAnswer, listChats, readChat, seeChat } from './chats';
 import { listDue } from './due';
 import { forgetOldReplies } from './heard';
 import { agree, setBirthday, stopByStaff, takeRow } from './guests';
 import {
   agreeInput,
+  answerInput,
   birthdayInput,
   doneInput,
   guestInput,
@@ -32,6 +34,7 @@ import {
   messageInput,
   offerInput,
   rulesInput,
+  seenInput,
   stopByStaffInput,
   templateInput,
   uploadInput,
@@ -131,7 +134,21 @@ const NO_WHATSAPP: WhatsAppFor = async () => ({
   ...{ phone: null, name: null, limit: 0, sent: 0, stuck: false, texts: {} },
 });
 
+/** Sends what staff wrote to one guest, from the shared number and with the restaurant's name. */
+export type AnswerGuest = (
+  tenantId: string,
+  phone: string,
+  words: string,
+) => Promise<
+  | { readonly ok: true; readonly id: string }
+  /** `limit`: none is left this month. `unknown`: it may have gone all the same. */
+  | { readonly ok: false; readonly problem: string; readonly mayHaveGone: boolean }
+>;
+const NO_ANSWERS: AnswerGuest = async () => ({ ok: false, problem: 'off', mayHaveGone: false });
+
 export interface FollowUpsOptions {
+  /** Left out, no guest can be answered. */
+  readonly answer?: AnswerGuest;
   readonly now?: () => Date;
   /** Left out, nothing can be made automatic. */
   readonly whatsApp?: WhatsAppFor;
@@ -142,7 +159,7 @@ const isConnected = ({ phone, limit }: WhatsAppView) => phone !== null && limit 
 function registerRoutes(
   app: Hono<StationEnv>,
   deps: DockRouteDeps,
-  { now, whatsApp }: Settled,
+  { now, whatsApp, answer }: Settled,
 ): void {
   /** Cashiers, managers and owners: whoever keeps customer records and may see a number. */
   const mayServe = requirePermission('customers.phone');
@@ -353,6 +370,52 @@ function registerRoutes(
       }
       return { repeat, record: message.guestId, body: { state } };
     });
+  });
+
+  // What guests wrote
+
+  app.get('/chats', mayServe, async (c) => c.json(await look(c, (act) => listChats(act))));
+
+  app.get('/chats/:id', mayServe, async (c) => {
+    const customerId = idParam(c);
+    return c.json(await look(c, (act) => readChat(act, customerId)));
+  });
+
+  app.post('/chats/:id/seen', mayServe, async (c) => {
+    const customerId = idParam(c);
+    const { replies } = await readJson(c, seenInput);
+    return change(c, async (act) => {
+      const { repeat } = await seeChat(act, customerId, replies);
+      return { repeat, record: customerId, body: { ok: true } };
+    });
+  });
+
+  /** Saved first, then sent, and then what became of it: nothing is sent inside a transaction (L-067). */
+  app.post('/chats/:id/answers', mayServe, async (c) => {
+    const customerId = idParam(c);
+    const input = await readJson(c, answerInput);
+    const begun = await inOne(c, (act) => beginAnswer(act, customerId, input)).catch(
+      (err: unknown) => {
+        if (err instanceof Refused) return err;
+        throw err;
+      },
+    );
+    if (begun instanceof Refused) return c.json({ refusal: begun.refusal }, 409);
+    if (!begun.repeat) {
+      const { tenantId } = deps.getSession(c);
+      const done = await answer(tenantId, begun.phone, input.words);
+      await look(c, (act) =>
+        decideAnswer(
+          act,
+          input.id,
+          done.ok
+            ? { state: 'sent', providerId: done.id }
+            : { state: 'failed', problem: done.mayHaveGone ? 'unknown' : done.problem },
+        ),
+      );
+      tellScreens(deps.getSession(c), followUpsManifest, customerId);
+    } else c.header('X-Idempotent-Replay', 'true');
+    return c.json(await look(c, (act) => readChat(act, customerId)));
   });
 
   // Offers to many
@@ -680,10 +743,11 @@ function registerRoutes(
 export function createFollowUpsDock({
   now = () => new Date(),
   whatsApp = NO_WHATSAPP,
+  answer = NO_ANSWERS,
 }: FollowUpsOptions = {}) {
   return defineDock({
     manifest: followUpsManifest,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, { now, whatsApp }),
+    registerRoutes: (app, deps) => registerRoutes(app, deps, { now, whatsApp, answer }),
     registerPublicRoutes: (app, deps) =>
       registerFollowUpsPublicRoutes(app, deps, { now, whatsApp }),
     registerDinerRoutes: (app, deps) => registerFollowUpsDinerRoutes(app, deps, now),

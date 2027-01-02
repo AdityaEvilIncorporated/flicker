@@ -10,6 +10,7 @@ import {
   sendDue,
   startCodeIn,
   TEXT_KEYS,
+  type AnswerGuest,
   type Outbox,
   type WhatsAppFor,
 } from '@flicker/dock-follow-ups';
@@ -39,6 +40,8 @@ export const monthOf = (at: Date) =>
 export interface WhatsAppDesk {
   readonly meta: MetaService;
   readonly view: WhatsAppFor;
+  /** What staff of one restaurant wrote to a guest. */
+  readonly answer: AnswerGuest;
   /** What Meta told us. Safe to do again, and throws when something could not be kept. */
   heard(news: Heard): Promise<void>;
   /** Asks Meta how our number is, when it is time, and sets up what is missing there. */
@@ -235,6 +238,27 @@ export function createWhatsAppDesk({
     };
   };
 
+  const answer: AnswerGuest = async (tenantId, phone, words) => {
+    const no = (problem: string, mayHaveGone = false) =>
+      ({ ok: false, problem, mayHaveGone }) as const;
+    const tenant = await nameOf(tenantId);
+    if (tenant?.status !== 'active' || tenant.limit === 0) return no('off');
+    const month = monthOf(now());
+    if (!(await reserve(tenantId, month))) return no('limit');
+    try {
+      // Others write from the same number, so each answer says whose it is.
+      const text = `*${tenant.name.replaceAll('*', '')}*\n${words}`;
+      const id = await meta.answer(meta.numberId, phone, { text });
+      await wrote(tenantId, phone);
+      return { ok: true, id };
+    } catch (err) {
+      if (!(err instanceof MetaError)) throw err;
+      if (err.about === 'unknown') return no(err.problem, true);
+      await giveBack(tenantId, month);
+      return no(err.problem);
+    }
+  };
+
   // Chats
 
   /** The newest first. */
@@ -392,7 +416,7 @@ export function createWhatsAppDesk({
   }
 
   return {
-    ...{ meta, view, check },
+    ...{ meta, view, check, answer },
 
     async heard({ reports, replies, stops, changed }) {
       let trouble: unknown;

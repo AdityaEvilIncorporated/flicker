@@ -78,4 +78,11 @@ export const isolationCases: IsolationCases = {
     }),
     change: { body: null },
   },
+  dk_follow_ups_answers: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ customer_id: randomUUID(), body: 'Made up', state: 'open', begun_at: AT },
+    }),
+    change: { body: null },
+  },
 };

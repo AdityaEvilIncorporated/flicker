@@ -32,6 +32,8 @@ export const THANK_YOU_HOURS = 72;
 export const WIN_BACK_DAYS = 60;
 /** The limit for one guest counts this many days back. */
 export const LIMIT_DAYS = 30;
+/** WhatsApp takes a free answer for so long after the guest wrote. */
+export const ANSWER_HOURS = 24;
 /** An offer goes out in this time. Whoever could not get it by then, for the limits, does not. */
 export const OFFER_DAYS = 7;
 /** Who is a regular, and who stayed away. */

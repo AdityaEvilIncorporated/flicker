@@ -111,6 +111,19 @@ export const replies = pgTable('dk_follow_ups_replies', {
   body: text('body'),
   isStop: boolean('is_stop').notNull(),
   receivedAt: at('received_at').notNull(),
+  seenAt: at('seen_at'),
+  createdAt,
+});
+
+export const answers = pgTable('dk_follow_ups_answers', {
+  ...ids,
+  customerId: uuid('customer_id').notNull(),
+  body: text('body'),
+  state: text('state').$type<'open' | 'sent' | 'failed'>().notNull(),
+  problem: text('problem'),
+  providerId: text('provider_id'),
+  ...by,
+  begunAt: at('begun_at').notNull(),
   createdAt,
 });
 

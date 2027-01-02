@@ -198,9 +198,15 @@ export function findOwnMessage(
       .select({ guestId: m.guestId })
       .from(m)
       .where(and(eq(m.tenantId, session.tenantId), which));
-    if (row === undefined) return false;
-    const guest = await findGuest(act, { guestId: row.guestId });
     const customerId = await findCustomerByPhone(tx, session.tenantId, phone);
+    if (row === undefined) {
+      // Or what staff answered them.
+      if (providerId === undefined || customerId === undefined) return false;
+      const a = t.answers;
+      const mine = and(eq(a.tenantId, session.tenantId), eq(a.providerId, providerId));
+      return (await tx.$count(a, and(mine, eq(a.customerId, customerId)))) > 0;
+    }
+    const guest = await findGuest(act, { guestId: row.guestId });
     return customerId !== undefined && guest?.customerId === customerId;
   });
 }
@@ -313,14 +319,14 @@ export function noteStop(
 
 /** Empties what was written long ago. The server calls it often, and it has little to do. */
 export async function forgetOldReplies({ tx, session, at }: Pick<Act, 'tx' | 'session' | 'at'>) {
-  const r = t.replies;
+  const [r, a] = [t.replies, t.answers];
+  const before = new Date(at.getTime() - REPLY_DAYS * 86_400_000);
   await tx
     .update(r)
     .set({ body: null })
-    .where(
-      and(
-        ...[eq(r.tenantId, session.tenantId), isNotNull(r.body)],
-        lt(r.receivedAt, new Date(at.getTime() - REPLY_DAYS * 86_400_000)),
-      ),
-    );
+    .where(and(eq(r.tenantId, session.tenantId), isNotNull(r.body), lt(r.receivedAt, before)));
+  await tx
+    .update(a)
+    .set({ body: null })
+    .where(and(eq(a.tenantId, session.tenantId), isNotNull(a.body), lt(a.begunAt, before)));
 }

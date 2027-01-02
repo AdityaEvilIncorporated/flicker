@@ -166,6 +166,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             dock.manifest.id === 'follow-ups'
               ? createFollowUpsDock({
                   whatsApp: numbers.view,
+                  answer: numbers.answer,
                   ...(whatsApp?.now !== undefined ? { now: whatsApp.now } : {}),
                 })
               : dock,

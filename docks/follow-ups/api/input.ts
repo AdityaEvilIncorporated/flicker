@@ -83,6 +83,11 @@ export type OfferInput = z.output<typeof offerInput>;
 export type MessageInput = z.output<typeof messageInput>;
 export const doneInput = z.strictObject({ sent: z.boolean() });
 
+/** A name of ours comes before it, and WhatsApp takes 1024 letters. */
+export const answerInput = z.strictObject({ id, words: typed(1000, SAID, true) });
+export type AnswerInput = z.output<typeof answerInput>;
+export const seenInput = z.strictObject({ replies: z.array(id).min(1).max(100) });
+
 export const guestInput = z.strictObject({ customerId: id });
 export const visitInput = z.strictObject({ id, customerId: id });
 export const birthdayInput = z.strictObject({ birthday: birthday.nullable() });

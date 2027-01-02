@@ -14,6 +14,7 @@ export const followUpsManifest = {
     'dk_follow_ups_offer_guests',
     'dk_follow_ups_messages',
     'dk_follow_ups_replies',
+    'dk_follow_ups_answers',
     'dk_follow_ups_feedback',
     'dk_follow_ups_stops',
   ],

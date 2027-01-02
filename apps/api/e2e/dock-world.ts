@@ -52,7 +52,7 @@ const pretendMeta: MetaService = {
   texts: async () => ({ birthday: 'waiting' }),
   addText: async () => 'approved',
   send: async ({ id }) => ({ ok: true, id: `wamid.${id}` }),
-  answer: async () => undefined,
+  answer: async () => `wamid.${crypto.randomUUID()}`,
 };
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */

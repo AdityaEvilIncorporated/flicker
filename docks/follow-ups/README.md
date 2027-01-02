@@ -82,7 +82,12 @@ restaurant a monthly limit, and a manager switches "Send by itself" on.
 What guests write is in `dk_follow_ups_replies`, one row for each message, emptied after 180 days and when the guest is
 deleted. All outlets share it, as they share guests.
 
-**Next**: a page that shows these replies and lets staff answer within 24 hours (`MetaService.answer`). Then a chatbot:
+**Staff read and answer them** under "Replies on WhatsApp" (`api/chats.ts`, `dk_follow_ups_answers`). An answer goes
+only within 24 hours after the guest wrote, while the yes from the guest's own phone stands, so never after a stop and
+never to a newer number. At most 20 until the guest writes again. Each counts one against the month's limit, has the
+restaurant's name on it, and is saved before it leaves, so the same one is never sent twice. Staff never see the number.
+
+**Next**: a chatbot:
 its place is the end of `take` in `desk.ts`, where the restaurant is known and the reply is kept. It may read only what
 that restaurant's public pages show, and must always offer a person.
 
@@ -93,6 +98,8 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 
 | Route | |
 |---|---|
+| `GET /chats`, `GET /chats/:customerId` | Who wrote, and one chat, with until when an answer may go |
+| `POST /chats/:customerId/seen`, `…/answers` | Somebody read these replies; an answer of the staff |
 | `GET /queue` | Who is due, and what was opened and not decided |
 | `POST /messages`, `/messages/skip`, `/messages/:id/done` | Begin, leave out, decide |
 | `GET /guests`, `POST /guests`, `/guests/find`, `GET /guests/:id` | |
